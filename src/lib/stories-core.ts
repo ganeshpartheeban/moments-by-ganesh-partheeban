@@ -336,3 +336,51 @@ export const storyThumbUrl = (s: Pick<StoryItem, "id" | "kind" | "v">) =>
 export const storyVideoUrl = (s: Pick<StoryItem, "id">) => `/stories/media/${s.id}.mp4`;
 
 export const MEDIA_FILE_RE = /^[A-Za-z0-9_-]+?(-poster)?\.(jpg|mp4)$/;
+
+/**
+ * Feed for the home TV board, served at /tv-feed.json: image stories only (no
+ * videos, no hidden items) plus the site visit numbers when they are known.
+ */
+export type TvVisits = { total: number; today?: number; asOf?: string };
+export type TvStory = Pick<StoryItem, "id" | "ts" | "w" | "h" | "v"> & {
+  place?: string;
+  cam?: string;
+};
+export type TvFeed = { v: 1; generated: string; visits: TvVisits | null; stories: TvStory[] };
+
+/** Visit numbers as stored by the visits job. Anything malformed reads as "not known". */
+export function parseVisits(text: string | null): TvVisits | null {
+  if (!text) return null;
+  try {
+    const x = JSON.parse(text) as Partial<TvVisits> | null;
+    if (!x || typeof x.total !== "number" || !Number.isFinite(x.total) || x.total < 0) return null;
+    return {
+      total: Math.floor(x.total),
+      ...(typeof x.today === "number" && Number.isFinite(x.today) && x.today >= 0
+        ? { today: Math.floor(x.today) }
+        : {}),
+      ...(typeof x.asOf === "string" ? { asOf: x.asOf } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function toTvFeed(items: StoryItem[], visits: TvVisits | null, now: Date): TvFeed {
+  return {
+    v: 1,
+    generated: now.toISOString(),
+    visits,
+    stories: items
+      .filter((x) => !x.hidden && x.kind === "image")
+      .map(({ id, ts, w, h, v, meta }) => ({
+        id,
+        ts,
+        w,
+        h,
+        ...(v ? { v } : {}),
+        ...(meta?.place ? { place: meta.place } : {}),
+        ...(meta?.cam ? { cam: meta.cam } : {}),
+      })),
+  };
+}

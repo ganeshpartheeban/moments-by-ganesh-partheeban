@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as TvFeedDotjsonRouteImport } from './routes/tv-feed[.]json'
 import { Route as StoriesRouteImport } from './routes/stories'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ServicesRouteImport } from './routes/services'
@@ -22,6 +23,11 @@ import { Route as ServicesSlugRouteImport } from './routes/services_.$slug'
 import { Route as PhotographerInCityRouteImport } from './routes/photographer-in.$city'
 import { Route as StoriesMediaFileRouteImport } from './routes/stories_.media.$file'
 
+const TvFeedDotjsonRoute = TvFeedDotjsonRouteImport.update({
+  id: '/tv-feed.json',
+  path: '/tv-feed.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoriesRoute = StoriesRouteImport.update({
   id: '/stories',
   path: '/stories',
@@ -91,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/stories': typeof StoriesRoute
+  '/tv-feed.json': typeof TvFeedDotjsonRoute
   '/photographer-in/$city': typeof PhotographerInCityRoute
   '/services/$slug': typeof ServicesSlugRoute
   '/stories/admin': typeof StoriesAdminRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByTo {
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/stories': typeof StoriesRoute
+  '/tv-feed.json': typeof TvFeedDotjsonRoute
   '/photographer-in/$city': typeof PhotographerInCityRoute
   '/services/$slug': typeof ServicesSlugRoute
   '/stories/admin': typeof StoriesAdminRoute
@@ -120,6 +128,7 @@ export interface FileRoutesById {
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/stories': typeof StoriesRoute
+  '/tv-feed.json': typeof TvFeedDotjsonRoute
   '/photographer-in/$city': typeof PhotographerInCityRoute
   '/services_/$slug': typeof ServicesSlugRoute
   '/stories_/admin': typeof StoriesAdminRoute
@@ -136,6 +145,7 @@ export interface FileRouteTypes {
     | '/services'
     | '/sitemap.xml'
     | '/stories'
+    | '/tv-feed.json'
     | '/photographer-in/$city'
     | '/services/$slug'
     | '/stories/admin'
@@ -150,6 +160,7 @@ export interface FileRouteTypes {
     | '/services'
     | '/sitemap.xml'
     | '/stories'
+    | '/tv-feed.json'
     | '/photographer-in/$city'
     | '/services/$slug'
     | '/stories/admin'
@@ -164,6 +175,7 @@ export interface FileRouteTypes {
     | '/services'
     | '/sitemap.xml'
     | '/stories'
+    | '/tv-feed.json'
     | '/photographer-in/$city'
     | '/services_/$slug'
     | '/stories_/admin'
@@ -179,6 +191,7 @@ export interface RootRouteChildren {
   ServicesRoute: typeof ServicesRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StoriesRoute: typeof StoriesRoute
+  TvFeedDotjsonRoute: typeof TvFeedDotjsonRoute
   PhotographerInCityRoute: typeof PhotographerInCityRoute
   ServicesSlugRoute: typeof ServicesSlugRoute
   StoriesAdminRoute: typeof StoriesAdminRoute
@@ -188,6 +201,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/tv-feed.json': {
+      id: '/tv-feed.json'
+      path: '/tv-feed.json'
+      fullPath: '/tv-feed.json'
+      preLoaderRoute: typeof TvFeedDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/stories': {
       id: '/stories'
       path: '/stories'
@@ -283,6 +303,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServicesRoute: ServicesRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StoriesRoute: StoriesRoute,
+  TvFeedDotjsonRoute: TvFeedDotjsonRoute,
   PhotographerInCityRoute: PhotographerInCityRoute,
   ServicesSlugRoute: ServicesSlugRoute,
   StoriesAdminRoute: StoriesAdminRoute,
