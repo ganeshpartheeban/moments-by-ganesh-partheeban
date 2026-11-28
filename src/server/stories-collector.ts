@@ -15,6 +15,7 @@ import {
   type StoryItem,
 } from "@/lib/stories-core";
 import { getStore, readIndex, writeIndex, type Store, type StoriesEnv } from "./stories-store";
+import { fetchVisits, type VisitsEnv } from "./visits";
 
 // Graph host. System-user / Facebook-login tokens ("EAA...") only work on
 // graph.facebook.com and never expire; Instagram-login tokens ("IG...") use
@@ -207,10 +208,27 @@ export async function runCollector(envIn?: StoriesEnv): Promise<CollectResult> {
 }
 
 /** Worker `scheduled` handler body. */
-export async function scheduled(_event: unknown, env: StoriesEnv, ctx: { waitUntil(p: Promise<unknown>): void }) {
+export async function scheduled(
+  _event: unknown,
+  env: StoriesEnv & VisitsEnv,
+  ctx: { waitUntil(p: Promise<unknown>): void },
+) {
   ctx.waitUntil(
     runCollector(env).catch((err) => {
       console.error("[stories] collector crashed:", err);
     }),
   );
+  ctx.waitUntil(
+    refreshVisits(env).catch((err) => {
+      console.error("[visits] refresh failed:", err);
+    }),
+  );
+}
+
+/** Hourly: ask Google Analytics for the visit totals and keep them for /tv-feed.json. */
+export async function refreshVisits(env: StoriesEnv & VisitsEnv): Promise<void> {
+  const visits = await fetchVisits(env);
+  if (!visits) return;
+  const store = await getStore(env);
+  if (store) await store.put("meta/visits.json", JSON.stringify(visits), "application/json");
 }

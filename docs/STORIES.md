@@ -110,3 +110,15 @@ Stories show clients and guests. Get consent before publishing faces, hide anyth
 ### Fast uploads via the S3 API
 
 Set `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_ENDPOINT` (`https://<account-id>.r2.cloudflarestorage.com`) in the environment and the importer uploads directly to R2 with 16 parallel PUTs instead of spawning wrangler per object (about 80 items/s on the dry run versus 0.3/s through wrangler). Create the token in the dashboard under R2 → Manage R2 API Tokens, as an Account API token with Object Read & Write scoped to `moments-stories`.
+
+## TV feed and visit numbers
+
+`/tv-feed.json` is a read-only feed for the home TV board: image stories that are shown on the wall (no videos, nothing hidden), plus the site's visit numbers.
+
+The visit numbers come from Google Analytics. The hourly cron calls `refreshVisits` (`src/server/visits.ts`), which asks the Analytics Data API for the website stream's sessions, in total and today, and stores them in R2 as `meta/visits.json`. It needs these Worker secrets and does nothing without them:
+
+- `GA_PROPERTY_ID`: the numeric Analytics property ID.
+- `GA_STREAM_ID`: the website's data stream ID. The property also holds an Android app, so this keeps the count to the website.
+- `GA_SA_EMAIL` and `GA_SA_KEY`: a Google service account's email and PEM private key. The account needs the Viewer role on the property, and its Google Cloud project needs the "Google Analytics Data API" enabled.
+
+The site itself only reports to Analytics when the build has `VITE_GA4_ID` set (a GitHub Actions secret).
