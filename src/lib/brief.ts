@@ -1,0 +1,441 @@
+/**
+ * The shoot brief (/brief): per-event options, the form's shape, validation,
+ * the on-device draft and the payload posted to the Apps Script. No React and
+ * no browser APIs except in the draft helpers, so the rules are easy to test.
+ */
+
+export const EVENTS = [
+  "Mehendi",
+  "Haldi",
+  "Sangeet",
+  "Engagement",
+  "Wedding",
+  "Reception",
+  "Family function",
+  "Concert / show",
+  "Portraits",
+  "Other",
+] as const;
+export type EventName = (typeof EVENTS)[number];
+
+export type AddonKey = "groups" | "portraits" | "second" | "extraHours" | "outstation" | "other";
+export type Addon = { key: AddonKey; label: string; note: string };
+const ADDON_KEYS: AddonKey[] = [
+  "groups",
+  "portraits",
+  "second",
+  "extraHours",
+  "outstation",
+  "other",
+];
+
+/** Everything beyond the base package. Each one changes the price. */
+const ADDON_BASE: Record<AddonKey, Omit<Addon, "key">> = {
+  groups: {
+    label: "Group & family portraits",
+    note: "Posed. Needs a different lens and time set aside.",
+  },
+  portraits: { label: "Directed couple portraits", note: "A short, guided session on the day." },
+  second: { label: "Second photographer", note: "A second person with me." },
+  extraHours: { label: "Extra hours", note: "Beyond the package hours." },
+  outstation: { label: "Outstation travel", note: "Outside Chennai: travel and stay at cost." },
+  other: { label: "Something else", note: "Describe it below." },
+};
+
+/** What the form offers for one kind of event. */
+export type Profile = {
+  settings: string[];
+  hours: string[];
+  guestsLabel: string;
+  guestsAsk: string;
+  guests: string[];
+  focusLabel: string;
+  focusAsk: string;
+  focus: string[];
+  addons: Addon[];
+  mustHint: string;
+  startLabel: string;
+  /** What the base package is, for this event. */
+  base: string;
+};
+
+const pick = (
+  keys: AddonKey[],
+  over: Partial<Record<AddonKey, Partial<Omit<Addon, "key">>>> = {},
+): Addon[] => keys.map((key) => ({ key, ...ADDON_BASE[key], ...over[key] }));
+
+const GUESTS = ["Under 50", "50 to 150", "150 to 300", "300+"];
+const BASE: Profile = {
+  settings: ["Home", "Hall", "Temple", "Outdoor", "Other"],
+  hours: ["2", "3", "4", "6", "8", "Full day"],
+  guestsLabel: "Guests",
+  guestsAsk: "Roughly how many guests?",
+  guests: GUESTS,
+  focusLabel: "Focus",
+  focusAsk: "Pick what the photographs should focus on.",
+  focus: ["The main moments", "Everyone and everything"],
+  addons: pick(ADDON_KEYS),
+  mustHint: "The moment you'd hate to miss\nA photo with the grandparents",
+  startLabel: "Coverage starts at",
+  base: "candid coverage by me, alone, for the hours you pick below.",
+};
+
+export const PROFILES: Record<EventName, Profile> = {
+  Mehendi: {
+    ...BASE,
+    settings: ["Home", "Hall", "Outdoor", "Other"],
+    hours: ["2", "3", "4", "6"],
+    focus: ["The bride and her mehendi", "Family and friends too", "Everyone and everything"],
+    addons: pick(ADDON_KEYS, {
+      portraits: {
+        label: "Directed bridal portraits",
+        note: "A short, guided session with the bride.",
+      },
+    }),
+    mustHint: "The bride's hands, close up\nGrandmother with the bride",
+  },
+  Haldi: {
+    ...BASE,
+    settings: ["Home", "Hall", "Outdoor", "Other"],
+    hours: ["2", "3", "4"],
+    focus: ["The haldi ritual", "Family and friends too", "Everyone and everything"],
+    addons: pick(["groups", "second", "extraHours", "outstation", "other"]),
+    mustHint: "The first touch of turmeric\nCousins joining in",
+  },
+  Sangeet: {
+    ...BASE,
+    settings: ["Home", "Hall", "Outdoor", "Other"],
+    hours: ["3", "4", "6", "8"],
+    focus: ["The performances", "Performances and the guests", "Everyone and everything"],
+    addons: pick(["groups", "second", "extraHours", "outstation", "other"]),
+    mustHint: "The couple's dance\nThe family performance",
+  },
+  Engagement: {
+    ...BASE,
+    hours: ["2", "3", "4", "6"],
+    focus: [
+      "The couple and the ring exchange",
+      "Family and friends too",
+      "Everyone and everything",
+    ],
+    mustHint: "The ring exchange\nBoth families together",
+  },
+  Wedding: {
+    ...BASE,
+    settings: ["Hall", "Temple", "Home", "Outdoor", "Other"],
+    hours: ["4", "6", "8", "Full day"],
+    focus: ["The couple and the rituals", "Family and friends too", "Everyone and everything"],
+    mustHint: "Kanyadaanam\nThe thali moment\nThe grandparents' blessings",
+  },
+  Reception: {
+    ...BASE,
+    settings: ["Hall", "Outdoor", "Home", "Other"],
+    hours: ["3", "4", "6"],
+    focus: ["The couple on stage", "The couple and the guests", "Everyone and everything"],
+    addons: pick(ADDON_KEYS, {
+      groups: {
+        label: "Stage photos with families",
+        note: "Posed, family by family. Needs time set aside.",
+      },
+    }),
+    mustHint: "The couple's entry\nThe cake cutting",
+  },
+  "Family function": {
+    ...BASE,
+    hours: ["2", "3", "4", "6"],
+    focus: ["The ritual or the main moment", "Everyone and everything"],
+    addons: pick(["groups", "second", "extraHours", "outstation", "other"]),
+    mustHint: "The ritual itself\nThe whole family together",
+  },
+  "Concert / show": {
+    ...BASE,
+    settings: ["Auditorium", "Club or bar", "Outdoor", "Other"],
+    hours: ["2", "3", "4", "6", "Full day"],
+    guestsLabel: "Audience",
+    guestsAsk: "Roughly how big is the audience?",
+    focus: ["The performers on stage", "Stage, crowd and backstage"],
+    addons: pick(["groups", "second", "extraHours", "outstation", "other"], {
+      groups: { label: "Band or cast group photos", note: "Posed, before or after the show." },
+    }),
+    mustHint: "The headliner's entry\nThe encore",
+  },
+  Portraits: {
+    ...BASE,
+    settings: ["Outdoor", "Home", "Other"],
+    hours: ["1", "2", "3"],
+    guestsLabel: "People in the photos",
+    guestsAsk: "How many people will be in the photos?",
+    guests: ["1", "2", "3 to 5", "6+"],
+    focusLabel: "Style",
+    focusAsk: "Pick a style.",
+    focus: ["Natural and candid", "Directed and posed", "A mix of both"],
+    addons: pick(["extraHours", "outstation", "other"]),
+    mustHint: "A few frames by the window\nOne with the dog",
+    startLabel: "Session starts at",
+    base: "a portrait session with me, alone, for the hours you pick below.",
+  },
+  Other: BASE,
+};
+
+export const profileFor = (event: EventName | ""): Profile => (event ? PROFILES[event] : BASE);
+
+export type BriefForm = {
+  event: EventName | "";
+  eventOther: string;
+  name: string;
+  email: string;
+  phone: string;
+  date: string;
+  startTime: string;
+  venue: string;
+  mapsUrl: string;
+  city: string;
+  setting: string;
+  hours: string;
+  guests: string;
+  focus: string;
+  addons: AddonKey[];
+  addonOther: string;
+  noPhoto: string;
+  privateEvent: boolean;
+  mustHaves: string;
+  contactName: string;
+  contactPhone: string;
+  notes: string;
+  agree: boolean;
+};
+export type FieldKey = keyof BriefForm;
+
+export const EMPTY_BRIEF: BriefForm = {
+  event: "",
+  eventOther: "",
+  name: "",
+  email: "",
+  phone: "",
+  date: "",
+  startTime: "",
+  venue: "",
+  mapsUrl: "",
+  city: "Chennai",
+  setting: "",
+  hours: "",
+  guests: "",
+  focus: "",
+  addons: [],
+  addonOther: "",
+  noPhoto: "",
+  privateEvent: false,
+  mustHaves: "",
+  contactName: "",
+  contactPhone: "",
+  notes: "",
+  agree: false,
+};
+
+/** Switch the event, keeping only the choices the new event still offers. */
+export function withEvent(f: BriefForm, event: EventName): BriefForm {
+  const p = PROFILES[event];
+  const keep = (v: string, list: string[]) => (list.includes(v) ? v : "");
+  return {
+    ...f,
+    event,
+    setting: keep(f.setting, p.settings),
+    hours: keep(f.hours, p.hours),
+    guests: keep(f.guests, p.guests),
+    focus: keep(f.focus, p.focus),
+    addons: f.addons.filter((k) => p.addons.some((a) => a.key === k)),
+  };
+}
+
+export const MAX_MUST_HAVES = 10;
+export const mustHaveLines = (v: string) =>
+  v
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** Indian mobile (with or without +91 / 0), or any number written with its country code. */
+export function phoneOk(v: string): boolean {
+  const s = v.replace(/[\s().-]/g, "");
+  return /^(\+?91|0)?[6-9]\d{9}$/.test(s) || /^\+\d{8,15}$/.test(s);
+}
+export const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(v.trim());
+
+/** Maps' Share often copies the place name with the link; keep just the link. */
+export function extractUrl(v: string): string {
+  const m = v.match(/https?:\/\/[^\s<>"]+/);
+  return m ? m[0].replace(/[),.;]+$/, "") : v.trim();
+}
+export function mapsOk(v: string): boolean {
+  if (!v.trim()) return true;
+  let u: URL;
+  try {
+    u = new URL(extractUrl(v));
+  } catch {
+    return false;
+  }
+  const h = u.hostname.toLowerCase();
+  if (h === "maps.app.goo.gl") return true;
+  if (h === "goo.gl" && u.pathname.startsWith("/maps")) return true;
+  if (h === "g.co" && u.pathname.startsWith("/kgs")) return true;
+  if (/^(www\.)?google\.[a-z.]{2,6}$/.test(h)) return u.pathname.startsWith("/maps");
+  return /^maps\.google\.[a-z.]{2,6}$/.test(h);
+}
+
+/** Local calendar day as YYYY-MM-DD. */
+export function todayIso(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Field order on the page: the first error in this order gets the focus. */
+export const FIELD_ORDER: FieldKey[] = [
+  "event",
+  "eventOther",
+  "date",
+  "startTime",
+  "venue",
+  "mapsUrl",
+  "city",
+  "setting",
+  "name",
+  "email",
+  "phone",
+  "hours",
+  "guests",
+  "focus",
+  "addonOther",
+  "mustHaves",
+  "contactName",
+  "contactPhone",
+  "agree",
+];
+
+export type Errors = Partial<Record<FieldKey, string>>;
+
+/** Every problem with the form, as one short, polite sentence per field. */
+export function validateBrief(f: BriefForm, today: string): Errors {
+  const e: Errors = {};
+  const p = profileFor(f.event);
+  const blank = (v: string) => !v.trim();
+  if (!f.event) e.event = "Pick the event.";
+  if (f.event === "Other" && blank(f.eventOther)) e.eventOther = "Tell me what the event is.";
+  if (f.name.trim().length < 2) e.name = "Your name, please.";
+  if (blank(f.email)) e.email = "Your email, please.";
+  else if (!emailOk(f.email)) e.email = "That email doesn't look right.";
+  if (blank(f.phone)) e.phone = "Your WhatsApp number, please.";
+  else if (!phoneOk(f.phone))
+    e.phone = "Enter a 10-digit mobile number, or include the country code.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) e.date = "Pick the date.";
+  else if (f.date < today) e.date = "That date has already passed.";
+  if (!/^\d{2}:\d{2}/.test(f.startTime)) e.startTime = "When should I start?";
+  if (f.venue.trim().length < 3) e.venue = "The venue's name and area, please.";
+  if (!mapsOk(f.mapsUrl)) e.mapsUrl = "Paste a Google Maps link, or leave this empty.";
+  if (blank(f.city)) e.city = "Which city?";
+  // The choices below depend on the event, so they are only asked once it is picked.
+  if (f.event) {
+    if (!p.settings.includes(f.setting)) e.setting = "Pick the setting.";
+    if (!p.hours.includes(f.hours)) e.hours = "How many hours of coverage?";
+    if (!p.guests.includes(f.guests)) e.guests = p.guestsAsk;
+    if (!p.focus.includes(f.focus)) e.focus = p.focusAsk;
+  }
+  if (f.addons.includes("other") && blank(f.addonOther)) e.addonOther = "Describe the add-on.";
+  if (mustHaveLines(f.mustHaves).length > MAX_MUST_HAVES)
+    e.mustHaves = "Keep it to ten, most important first.";
+  if (blank(f.contactName)) e.contactName = "Who's the point of contact on the day?";
+  if (blank(f.contactPhone)) e.contactPhone = "Their number, please.";
+  else if (!phoneOk(f.contactPhone))
+    e.contactPhone = "Enter a 10-digit mobile number, or include the country code.";
+  if (!f.agree) e.agree = "Please confirm you've read the terms.";
+  return e;
+}
+
+/** Field names and values posted to the Apps Script (it reads these exact names). */
+export function briefPayload(f: BriefForm): Record<string, string> {
+  const p = profileFor(f.event);
+  return {
+    name: f.name.trim(),
+    email: f.email.trim(),
+    phone: f.phone.trim(),
+    eventType: f.event,
+    eventOther: f.event === "Other" ? f.eventOther.trim() : "",
+    date: f.date,
+    startTime: f.startTime,
+    venue: f.venue.trim(),
+    mapsUrl: f.mapsUrl.trim() ? extractUrl(f.mapsUrl) : "",
+    city: f.city.trim(),
+    setting: f.setting,
+    hours: f.hours,
+    guests: f.guests,
+    focus: f.focus,
+    addons: p.addons
+      .filter((a) => f.addons.includes(a.key))
+      .map((a) => a.label)
+      .join(", "),
+    addonOther: f.addons.includes("other") ? f.addonOther.trim() : "",
+    noPhoto: f.noPhoto.trim(),
+    privateEvent: f.privateEvent ? "Yes" : "No",
+    mustHaves: mustHaveLines(f.mustHaves).join("\n"),
+    contactName: f.contactName.trim(),
+    contactPhone: f.contactPhone.trim(),
+    notes: f.notes.trim(),
+    agree: "Yes",
+  };
+}
+
+// ---- on-device draft ----
+
+export const DRAFT_KEY = "rms-brief-draft-v1";
+
+/** Only well-typed known fields survive, so an old or tampered draft can't break the form. */
+export function cleanDraft(raw: unknown): Partial<BriefForm> {
+  if (!raw || typeof raw !== "object") return {};
+  const o = raw as Record<string, unknown>;
+  const out: Partial<BriefForm> = {};
+  for (const k of Object.keys(EMPTY_BRIEF) as FieldKey[]) {
+    const v = o[k];
+    if (k === "addons") {
+      if (Array.isArray(v))
+        out.addons = v.filter((x): x is AddonKey => ADDON_KEYS.includes(x as AddonKey));
+    } else if (k === "event") {
+      if (v === "" || (EVENTS as readonly unknown[]).includes(v)) out.event = v as EventName | "";
+    } else if (typeof v === typeof EMPTY_BRIEF[k]) {
+      (out as Record<string, unknown>)[k] = typeof v === "string" ? v.slice(0, 2000) : v;
+    }
+  }
+  return out;
+}
+
+export function loadDraft(): Partial<BriefForm> {
+  try {
+    const t = localStorage.getItem(DRAFT_KEY);
+    return t ? cleanDraft(JSON.parse(t)) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveDraft(f: BriefForm) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(f));
+  } catch {
+    // Storage blocked or full: the form still works, it just won't be remembered.
+  }
+}
+
+export function clearDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/** After a brief is sent, keep who they are for the next one and clear the event. */
+export const keepAfterSend = (f: BriefForm): BriefForm => ({
+  ...EMPTY_BRIEF,
+  name: f.name,
+  email: f.email,
+  phone: f.phone,
+  city: f.city,
+});
