@@ -17,7 +17,10 @@ export type PressFeature = {
   url: string;
   topic: string;
   category: PressCategory;
-  /** The outlet's own brand icon, self-hosted under /press-logos (no third-party requests). */
+  /**
+   * The outlet's own brand icon, self-hosted under /press-logos (no third-party requests).
+   * Only icons the site serves to a normal request; without one, a plain name tile is shown.
+   */
   logo?: string;
 };
 
@@ -96,6 +99,13 @@ export const PRESS: PressFeature[] = [
     logo: "/press-logos/if-org-uk.png",
   },
   {
+    name: "Climate Fact Checks",
+    url: "https://climatefactchecks.org/indian-monsoon-2024-breaks-5-year-record-for-very-heavy-and-extremely-heavy-rainfall-events/",
+    topic: "Monsoon 2024 breaks a five-year rainfall record",
+    category: "Global & Academic",
+    logo: "/press-logos/climatefactchecks-org.png",
+  },
+  {
     name: "Inter Press Service",
     url: "https://www.ipsnews.net/2024/04/indias-farmers-use-better-monsoon-forecasts/",
     topic: "Indian farmers and monsoon forecasts",
@@ -132,6 +142,20 @@ export const PRESS: PressFeature[] = [
     logo: "/press-logos/tripxl-com.svg",
   },
   {
+    name: "TripXL",
+    url: "https://tripxl.com/blog/places-to-visit-near-shimoga/",
+    topic: "Places to visit near Shimoga · Agumbe",
+    category: "Travel & Lifestyle",
+    logo: "/press-logos/tripxl-com.svg",
+  },
+  {
+    name: "TripXL",
+    url: "https://tripxl.com/blog/places-to-visit-in-may-in-karnataka/",
+    topic: "Karnataka in May · Agumbe",
+    category: "Travel & Lifestyle",
+    logo: "/press-logos/tripxl-com.svg",
+  },
+  {
     name: "Travel Escape",
     url: "https://www.travelescape.in/rameshwaram-travel-guide/",
     topic: "Rameshwaram travel guide",
@@ -151,7 +175,6 @@ export const PRESS: PressFeature[] = [
     url: "https://pooltableportfolio.com/blogs/magazine/baroque-and-rococo-design-in-england-stuart-to-georgian-eras",
     topic: "Baroque & Rococo design history",
     category: "Specialist",
-    logo: "/press-logos/pooltableportfolio-com.png",
   },
   {
     name: "Tahiri Herrera",
@@ -181,13 +204,24 @@ export const PRESS: PressFeature[] = [
     category: "Specialist",
     logo: "/press-logos/tahmidchowdhury-co-uk.png",
   },
+  {
+    name: "Eva Georgieva",
+    url: "https://eva-georgieva.medium.com/i-built-an-agentic-ai-setup-for-bug-hunting-heres-the-architecture-b651edfad4f3",
+    topic: "An agentic AI setup for bug hunting",
+    category: "Specialist",
+  },
+  {
+    name: "World Anvil",
+    url: "https://www.worldanvil.com/w/creation/a/lion-guard-formation",
+    topic: "Lion Guard formation · world-building",
+    category: "Specialist",
+  },
   // Culture & festival
   {
     name: "Hoovu Fresh",
     url: "https://hoovufresh.com/blogs/blog/4-days-of-pongal",
     topic: "Four days of Pongal",
     category: "Culture",
-    logo: "/press-logos/hoovufresh-com.png",
   },
   {
     name: "PartyVillas",
@@ -244,5 +278,25 @@ export const PRESS: PressFeature[] = [
     topic: "January festivals · Sankranti, Pongal, Lohri, Bihu",
     category: "Culture",
     logo: "/press-logos/whatshelikes-in.png",
+  },
+  {
+    name: "Irena Smith",
+    url: "https://irenasmith.substack.com/p/the-book-that-made-me-an-english",
+    topic: "The book that made me an English major",
+    category: "Culture",
+    logo: "/press-logos/irenasmith-substack-com.png",
+  },
+  {
+    name: "IcyTales",
+    url: "https://icytales.com/a-guide-through-7-amazing-traditional-pongal-kolam/",
+    topic: "Seven traditional Pongal kolams",
+    category: "Culture",
+    logo: "/press-logos/icytales-com.png",
+  },
+  {
+    name: "Pranavi Sundar",
+    url: "https://medium.com/@pranavisundar/pongal-what-is-it-and-why-is-it-celebrated-7792b0b798f6",
+    topic: "Pongal · what it is and why it's celebrated",
+    category: "Culture",
   },
 ];

@@ -98,7 +98,7 @@ function PressPage() {
                     className="group flex flex-col gap-3 bg-background p-6 transition-colors hover:bg-accent/[0.04] sm:p-8"
                   >
                     <div className="flex items-center gap-3">
-                      {p.logo && <PressLogo src={p.logo} />}
+                      <PressLogo name={p.name} src={p.logo} />
                       <p className="font-mono-label text-xs text-muted-foreground">
                         {hostnameOf(p.url)}
                       </p>

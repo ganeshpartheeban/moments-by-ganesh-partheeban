@@ -471,7 +471,7 @@ function Press() {
                   className="group flex h-full items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-accent/[0.05] sm:px-6 sm:py-5"
                 >
                   <span className="flex min-w-0 items-center gap-3">
-                    {p.logo && <PressLogo src={p.logo} size="sm" />}
+                    <PressLogo name={p.name} src={p.logo} size="sm" />
                     <span className="font-display text-base leading-tight text-foreground sm:text-lg">
                       {p.name}
                     </span>
@@ -538,7 +538,7 @@ function FeaturedStrip() {
               key={p.name}
               className="flex items-center gap-2.5 font-display text-lg leading-tight text-foreground/80 sm:text-xl"
             >
-              {p.logo && <PressLogo src={p.logo} size="sm" />}
+              <PressLogo name={p.name} src={p.logo} size="sm" />
               {p.name}
             </li>
           ))}
