@@ -563,7 +563,7 @@ const BRIEF_HEADERS = ["Timestamp", "Ref", "Status"]
     "Enquiry ref", "Thread ID", "Thread subject", "Quote total", "Quote"]);
 
 function _handleBrief(p, now) {
-  // The brief is known by its context, e.g. "Mehendi \u00B7 Shivansh Rao \u00B7 26 Jan 2027"; nobody has to quote a code.
+  // The brief is known by its context, e.g. "Mehendi \u00B7 Asha K \u00B7 26 Jan 2027"; nobody has to quote a code.
   let ref = _briefTitle(p);
   const addr = String(p.email || "").trim().toLowerCase();
   const notify = _allow("owner", OWNER_MAILS_PER_HOUR, 3600) && _allow("brief:" + addr, BRIEFS_PER_ADDRESS, 86400);
