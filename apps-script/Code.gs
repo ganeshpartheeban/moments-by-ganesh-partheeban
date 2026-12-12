@@ -305,16 +305,24 @@ const BRIEF_HEADERS = ["Timestamp", "Ref", "Status"]
   .concat(["Source page", "Locale", "UTM source", "UTM medium", "UTM campaign", "User agent", "Copy sent", "Quote sent", "Owner notes"]);
 
 function _handleBrief(p, now) {
-  const ref = String(p.briefRef || "").slice(0, 24) || ("MB-" + Utilities.formatDate(now, TZ, "yyMMdd"));
+  // The brief is known by its context, e.g. "Mehendi \u00B7 Shivansh Rao \u00B7 26 Jan 2027"; nobody has to quote a code.
+  let ref = _briefTitle(p);
   const addr = String(p.email || "").trim().toLowerCase();
   const notify = _allow("owner", OWNER_MAILS_PER_HOUR, 3600) && _allow("brief:" + addr, BRIEFS_PER_ADDRESS, 86400);
   let sheetError = "";
-  const values = { "Ref": ref, "Status": notify ? "New" : "Rate-limited", "Source page": p.page, "Locale": p.locale,
+  const values = { "Status": notify ? "New" : "Rate-limited", "Source page": p.page, "Locale": p.locale,
     "UTM source": p.utm_source, "UTM medium": p.utm_medium, "UTM campaign": p.utm_campaign, "User agent": p.userAgent };
   BRIEF_FIELDS.forEach(function (f) { values[f[0]] = p[f[1]]; });
   try {
     const sheet = _openBriefSheet();
     const idx = _headerIndex(sheet);
+    // Same person, same event, same date sent again: "... \u00B7 2", so the copy link finds the right row.
+    if (idx["Ref"] !== undefined && sheet.getLastRow() >= 2) {
+      const taken = sheet.getRange(2, idx["Ref"] + 1, sheet.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]); });
+      const base = ref;
+      for (let n = 2; taken.indexOf(ref) >= 0; n++) ref = base + " \u00B7 " + n;
+    }
+    values["Ref"] = ref;
     const row = new Array(sheet.getLastColumn()).fill("");
     Object.keys(values).forEach(function (h) { if (idx[h] !== undefined) row[idx[h]] = values[h] || ""; });
     // Store answers as text so "2027-01-26" and "16:00" are not turned into dates; the timestamp stays a real date.
@@ -329,13 +337,14 @@ function _handleBrief(p, now) {
   if (notify) {
     try {
       const first = String(p.name || "there").split(" ")[0];
-      const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh. I have your brief " + ref + " and I'm putting the quote together.");
+      const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh. I have your brief for the " + _briefEvent(p) +
+        (p.date ? " on " + _niceDate(p.date) : "") + " and I'm putting the quote together.");
       const lines = sheetError
         ? ["NOT SAVED TO THE SHEET: " + sheetError + "  (check SHEET_ID in Script properties).",
-           "The copy link needs the sheet row, so forward these answers to the client yourself.", "", _briefLines(p, ref, now)]
-        : ["Check the answers, then send the client their copy with one click:", _copyLink(ref), "", _briefLines(p, ref, now)];
+           "The copy link needs the sheet row, so forward these answers to the client yourself.", "", _briefLines(p, now)]
+        : ["Check the answers, then send the client their copy with one click:", _copyLink(ref), "", _briefLines(p, now)];
       if (wa) lines.push("", "WhatsApp the client: " + wa);
-      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief " + ref + " \u00B7 " + (p.name || "anon") + (p.eventType ? " \u00B7 " + p.eventType : "") + (p.date ? " \u00B7 " + p.date : ""),
+      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief \u00B7 " + ref,
         lines.join("\n"), /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr) ? { replyTo: addr } : {});
     } catch (err) { console.error("brief notify failed: " + err); }
   }
@@ -368,9 +377,11 @@ function _sendBriefCopy(ref) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("the brief has no valid email");
   const when = row[idx["Timestamp"]];
   const first = String(p.name || "").split(" ")[0] || "there";
-  MailApp.sendEmail(email, "Your shoot brief " + ref + " \u00B7 Moments by Ganesh",
-    ["Hi " + first + ",", "", "Thank you for the brief. This is what we'll work from; I'll follow up with your quote.",
-     "If anything changes, reply to this email and quote the reference.", "", _briefLines(p, ref, when instanceof Date ? when : new Date()), "",
+  const shoot = _briefEvent(p) + (p.date ? " on " + _niceDate(p.date) : "");
+  // A contextual subject keeps every reply in one Gmail conversation, so no reference is needed.
+  MailApp.sendEmail(email, "Your " + shoot + " \u00B7 Moments by Ganesh",
+    ["Hi " + first + ",", "", "Thank you for sharing the details of your " + shoot + ". This is what we'll work from; I'll follow up with your quote.",
+     "If anything changes, just reply to this email.", "", _briefLines(p, when instanceof Date ? when : new Date()), "",
      "Terms & how I work: " + SITE_URL + "/terms", "", "Warmly,", OWNER_NAME, SITE_URL].join("\n"),
     { name: OWNER_NAME, replyTo: _cfg("NOTIFY_EMAIL") });
   if (idx["Copy sent"] !== undefined) sheet.getRange(rowNo, idx["Copy sent"] + 1).setValue(new Date());
@@ -382,9 +393,30 @@ function _html(msg) {
   return HtmlService.createHtmlOutput('<p style="font:17px/1.5 system-ui, sans-serif; padding: 32px; max-width: 40rem">' + msg + "</p>");
 }
 
+/** "Mehendi", or what the client typed for "Other". */
+function _briefEvent(p) {
+  const e = String(p.eventType || "").trim();
+  const other = String(p.eventOther || "").trim();
+  return ((e === "Other" || !e) && other ? other : e || "shoot").slice(0, 40);
+}
+
+/** "2027-01-26" (or a sheet date) as "26 Jan 2027"; anything else unchanged. */
+function _niceDate(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, "d MMM yyyy");
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || "").trim());
+  if (!m) return String(v || "").trim();
+  return Number(m[3]) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1] + " " + m[1];
+}
+
+/** How a brief is known everywhere: event, name and date. */
+function _briefTitle(p) {
+  const name = String(p.name || "").trim().replace(/\s+/g, " ").slice(0, 40);
+  return [_briefEvent(p), name, _niceDate(p.date)].filter(function (x) { return x; }).join(" \u00B7 ");
+}
+
 /** The answers, one per line, identical in the owner's and the client's email. */
-function _briefLines(p, ref, when) {
-  const lines = ["Reference: " + ref, "Received: " + Utilities.formatDate(when, TZ, "d MMM yyyy, h:mm a") + " IST", ""];
+function _briefLines(p, when) {
+  const lines = ["Received: " + Utilities.formatDate(when, TZ, "d MMM yyyy, h:mm a") + " IST", ""];
   BRIEF_FIELDS.forEach(function (f) {
     const raw = p[f[1]];
     const v = raw instanceof Date ? Utilities.formatDate(raw, TZ, "d MMM yyyy") : String(raw || "").trim();

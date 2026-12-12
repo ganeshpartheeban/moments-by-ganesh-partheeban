@@ -42,14 +42,11 @@ type Status = "idle" | "sending" | "sent" | "error";
 type Pref = { name: string; email: string; phone: string; date: string; venue: string; city: string };
 const EMPTY: Pref = { name: "", email: "", phone: "", date: "", venue: "", city: "Chennai" };
 
-/** Short reference both emails carry, e.g. MB-261212-K7QD. */
-function makeRef(): string {
-  const d = new Date();
-  const ymd = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  const bytes = new Uint8Array(4);
-  crypto.getRandomValues(bytes);
-  return `MB-${ymd}-${[...bytes].map((b) => alphabet[b % alphabet.length]).join("")}`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "2027-01-26" as "26 Jan 2027" (no Date parsing, so no timezone shift). */
+function niceDate(v: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : v;
 }
 
 const lbl = "font-mono-label text-xs text-muted-foreground";
@@ -93,7 +90,8 @@ function BriefPage() {
   const [addons, setAddons] = useState<string[]>([]);
   const [mustHaves, setMustHaves] = useState("");
   const [status, setStatus] = useState<Status>("idle");
-  const [ref, setRef] = useState("");
+  /** What the brief is about, e.g. "Mehendi · 26 Jan 2027", shown once it is sent. */
+  const [title, setTitle] = useState("");
   const [mailto, setMailto] = useState("");
 
   // Prefill from the link in a reply email: /brief?name=…&email=…&event=Mehendi&date=2027-01-26
@@ -114,10 +112,10 @@ function BriefPage() {
     if (!event.length) return;
     const form = e.currentTarget;
     const data = new FormData(form);
-    const id = makeRef();
+    const eventName = event[0] === "Other" ? String(data.get("eventOther") || "").trim() || "Other" : event[0];
+    const about = [eventName, niceDate(pref.date)].filter(Boolean).join(" · ");
     data.set("token", FORM_TOKEN);
     data.set("type", "brief");
-    data.set("briefRef", id); // not "ref": attribution uses that name for the referrer
     data.set("eventType", event[0]);
     data.set("setting", setting[0] ?? "");
     data.set("hours", hours[0] ?? "");
@@ -136,8 +134,8 @@ function BriefPage() {
     const lines = [...data.entries()]
       .filter(([k]) => !["token", "website", "userAgent"].includes(k) && !k.startsWith("utm_"))
       .map(([k, v]) => `${k}: ${String(v)}`);
-    setMailto(`mailto:ganeshpartheeban@gmail.com?subject=${encodeURIComponent(`Shoot brief ${id}`)}&body=${encodeURIComponent(lines.join("\n"))}`);
-    setRef(id);
+    setMailto(`mailto:ganeshpartheeban@gmail.com?subject=${encodeURIComponent(`Shoot brief · ${about} · ${pref.name}`)}&body=${encodeURIComponent(lines.join("\n"))}`);
+    setTitle(about);
     setStatus("sending");
     try {
       await fetch(FORM_ENDPOINT, { method: "POST", body: data, mode: "no-cors" });
@@ -152,12 +150,12 @@ function BriefPage() {
   if (status === "sent") {
     return (
       <section className="mx-auto max-w-[1800px] px-4 py-16 sm:px-6 sm:py-24 md:px-10">
-        <p className="font-mono-label text-muted-foreground">Brief received · {ref}</p>
+        <p className="font-mono-label text-muted-foreground">Brief received · {title}</p>
         <h1 className="mt-6 max-w-3xl font-display text-4xl leading-[1] tracking-tight text-balance sm:text-5xl md:text-7xl">
           Got it. I'll read it and send your copy to <em className="not-italic text-accent">{pref.email}</em>.
         </h1>
         <p className="mt-8 max-w-xl text-muted-foreground md:text-lg">
-          Your copy and the quote follow within a day, with this reference on them. If anything changes, reply to that email.
+          Your copy and the quote follow within a day. If anything changes, just reply to that email.
         </p>
         <Link to="/terms" className="group mt-10 inline-flex items-center gap-2 border-b border-foreground pb-1 font-display text-lg hover:border-accent hover:text-accent">
           Terms &amp; how I work
@@ -381,7 +379,7 @@ function BriefPage() {
             <div className="border border-border p-6">
               <p className="font-mono-label text-muted-foreground">What happens next</p>
               <ol className="mt-4 space-y-3 text-sm">
-                <li className="flex gap-3"><span className="font-mono-label text-accent">1</span>I read the brief and email you a copy, with a reference number.</li>
+                <li className="flex gap-3"><span className="font-mono-label text-accent">1</span>I read the brief and email you a copy.</li>
                 <li className="flex gap-3"><span className="font-mono-label text-accent">2</span>I reply with a quote within a day: hours, price, overtime rate, travel.</li>
                 <li className="flex gap-3"><span className="font-mono-label text-accent">3</span>A 30% advance holds the date.</li>
               </ol>
