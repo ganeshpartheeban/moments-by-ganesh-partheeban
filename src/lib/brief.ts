@@ -383,6 +383,76 @@ export function briefPayload(f: BriefForm): Record<string, string> {
   };
 }
 
+// ---- prefill from the enquiry (the link in the instant reply) ----
+
+/** The link's enquiry reference and key, when both look right. */
+export function enquiryLink(search: string): { e: string; k: string } | null {
+  const q = new URLSearchParams(search);
+  const e = q.get("e") ?? "";
+  const k = q.get("k") ?? "";
+  return /^[a-f0-9]{16}$/.test(e) && /^[a-f0-9]{24}$/.test(k) ? { e, k } : null;
+}
+
+/** What the Apps Script returns for an enquiry link. */
+export type Prefill = {
+  ok?: boolean;
+  name?: string;
+  email?: string;
+  phone?: string;
+  eventType?: string;
+  date?: string;
+  city?: string;
+};
+
+/** The contact form's event types, as brief events. */
+const ENQUIRY_EVENTS: Record<string, EventName> = {
+  wedding: "Wedding",
+  reception: "Reception",
+  engagement: "Engagement",
+  "family / cultural": "Family function",
+  "event / concert / show": "Concert / show",
+};
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** A typed date ("18 Oct 2027", "October 18, 2027", "18/10/2027", "2027-10-18") as YYYY-MM-DD, or "". */
+export function parseLooseDate(v: string): string {
+  const t = v.trim().toLowerCase().replace(/\s+/g, " ");
+  let y = 0,
+    m = 0,
+    d = 0,
+    x: RegExpExecArray | null;
+  if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) [y, m, d] = [+x[1], +x[2], +x[3]];
+  else if ((x = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t))) [d, m, y] = [+x[1], +x[2], +x[3]];
+  else if ((x = /^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.?,? (\d{4})$/.exec(t)))
+    [d, m, y] = [+x[1], MONTHS.indexOf(x[2].slice(0, 3)) + 1, +x[3]];
+  else if ((x = /^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(t)))
+    [m, d, y] = [MONTHS.indexOf(x[1].slice(0, 3)) + 1, +x[2], +x[3]];
+  else return "";
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (m < 1 || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d)
+    return "";
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** Fill only what is still empty (the default city counts as empty); a past date is left out. */
+export function mergePrefill(f: BriefForm, d: Prefill, today: string): BriefForm {
+  const fill = (cur: string, v: string | undefined, blank = "") =>
+    cur.trim() && cur !== blank ? cur : (v ?? "").trim().slice(0, 200) || cur;
+  let next: BriefForm = {
+    ...f,
+    name: fill(f.name, d.name),
+    email: fill(f.email, d.email),
+    phone: fill(f.phone, d.phone),
+    city: fill(f.city, d.city, EMPTY_BRIEF.city),
+  };
+  const iso = parseLooseDate(d.date ?? "");
+  if (!next.date && iso && iso >= today) next = { ...next, date: iso };
+  const ev = ENQUIRY_EVENTS[(d.eventType ?? "").trim().toLowerCase()];
+  if (!next.event && ev) next = withEvent(next, ev);
+  return next;
+}
+
 // ---- on-device draft ----
 
 export const DRAFT_KEY = "rms-brief-draft-v1";

@@ -7,6 +7,8 @@
  * - UTM params and `ref` from the landing URL are kept in sessionStorage and
  *   attached to every event and form submission.
  * - Dev, or `?debug_analytics=1`, logs every event to the console.
+ * - Page addresses sent to GA4 keep only utm_* and ref from the query string,
+ *   so links that carry anything else (brief links, prefills) never reach Google.
  */
 
 type Params = Record<string, string | number | boolean | undefined | null>;
@@ -51,6 +53,34 @@ function safeSession(op: "get" | "set", key: string, value?: string): string | n
   }
 }
 
+/** The query string with only campaign params (utm_*, ref); everything else is dropped. */
+function campaignSearch(search: string): string {
+  const out = new URLSearchParams();
+  new URLSearchParams(search).forEach((v, k) => {
+    if (/^utm_[a-z_]+$/.test(k) || k === "ref") out.append(k, v.slice(0, 120));
+  });
+  const q = out.toString();
+  return q ? `?${q}` : "";
+}
+
+/** The current address as GA4 may see it. */
+function safeLocation(): string {
+  const l = window.location;
+  return l.origin + l.pathname + campaignSearch(l.search);
+}
+
+/** The referrer as GA4 may see it: this site's pages cleaned like above, other sites by domain only. */
+function safeReferrer(): string {
+  try {
+    const u = new URL(document.referrer);
+    return u.origin === window.location.origin
+      ? u.origin + u.pathname + campaignSearch(u.search)
+      : `${u.origin}/`;
+  } catch {
+    return "";
+  }
+}
+
 function currentLocale(): string {
   return /^\/ta(?=[/?#]|$)/.test(window.location.pathname) ? "ta" : "en";
 }
@@ -66,8 +96,16 @@ function captureAttribution() {
   }
   const url = new URL(window.location.href);
   let changed = false;
-  if (!attribution.landing_page) {
-    attribution.landing_page = url.pathname + url.search;
+  // Older sessions stored the full query string; keep only the campaign part.
+  if (attribution.landing_page) {
+    const [p, q = ""] = attribution.landing_page.split("?");
+    const clean = p + campaignSearch(q);
+    if (clean !== attribution.landing_page) {
+      attribution.landing_page = clean;
+      changed = true;
+    }
+  } else {
+    attribution.landing_page = url.pathname + campaignSearch(url.search);
     changed = true;
   }
   for (const k of ATTR_PARAMS) {
@@ -98,7 +136,7 @@ export function getAttribution(): Record<string, string> {
 
 function send(event: string, params: Params) {
   const w = window as AnalyticsWindow;
-  if (w.gtag) w.gtag("event", event, params);
+  if (w.gtag) w.gtag("event", event, { page_location: safeLocation(), ...params });
 }
 
 export function track(event: string, params: Params = {}) {
@@ -130,7 +168,11 @@ function loadGA() {
     w.dataLayer!.push(arguments);
   };
   w.gtag("js", new Date());
-  w.gtag("config", GA4_ID, { send_page_view: false });
+  w.gtag("config", GA4_ID, {
+    send_page_view: false,
+    page_location: safeLocation(),
+    page_referrer: safeReferrer(),
+  });
   const s = document.createElement("script");
   s.async = true;
   s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA4_ID)}`;
@@ -168,9 +210,12 @@ export function trackPageView() {
   resetScroll();
   // Let the route's <title> settle before reading it.
   window.setTimeout(() => {
+    const w = window as AnalyticsWindow;
+    // Keep GA4's own hits (engagement, enhanced measurement) on the clean address too.
+    if (w.gtag) w.gtag("set", { page_location: safeLocation() });
     track("page_view", {
       page_path: window.location.pathname,
-      page_location: window.location.href,
+      page_location: safeLocation(),
       page_title: document.title,
     });
   }, 0);

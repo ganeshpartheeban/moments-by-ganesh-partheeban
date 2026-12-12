@@ -312,14 +312,14 @@ async function resolveLocation(): Promise<string> {
   return "";
 }
 
-function formatInr(raw: string): string {
-  const digits = raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
-  if (!digits) return "";
-  if (digits.length <= 3) return digits;
-  const last3 = digits.slice(-3);
-  const rest = digits.slice(0, -3);
-  return rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + last3;
-}
+/** Budget ranges; coverage starts at ₹15,000, so nothing below it is offered. The value is what the sheet records. */
+const BUDGETS = [
+  { value: "₹15,000 to ₹25,000", key: "contact.form.budget.1" },
+  { value: "₹25,000 to ₹50,000", key: "contact.form.budget.2" },
+  { value: "₹50,000 to ₹1,00,000", key: "contact.form.budget.3" },
+  { value: "Above ₹1,00,000", key: "contact.form.budget.4" },
+  { value: "Not sure yet", key: "contact.form.budget.unsure" },
+] as const;
 
 function BookingEnquiry() {
   const { t } = useI18n();
@@ -534,25 +534,30 @@ function BookingEnquiry() {
           </div>
 
           <div className="border-b border-background/25 py-6">
-            <label
-              htmlFor="budget"
-              className="font-mono-label text-xs text-background/50"
-            >
+            <p id="budget-label" className="font-mono-label text-xs text-background/50">
               06 / {t("contact.form.budget")}
-            </label>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="font-display text-lg text-background/60">₹</span>
-              <input
-                id="budget"
-                name="budget"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="20,000"
-                value={budget}
-                onChange={(e) => setBudget(formatInr(e.target.value))}
-                className="w-full bg-transparent text-background placeholder:text-background/40 focus:outline-none"
-              />
+            </p>
+            <input type="hidden" name="budget" value={budget} />
+            <div className="mt-4 flex flex-wrap gap-3" role="group" aria-labelledby="budget-label">
+              {BUDGETS.map((b) => {
+                const active = b.value === budget;
+                return (
+                  <button
+                    key={b.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setBudget(active ? "" : b.value)}
+                    className={
+                      "rounded-full border px-4 py-2 text-sm transition-colors " +
+                      (active
+                        ? "border-accent bg-accent text-background"
+                        : "border-background/30 text-background/80 hover:border-background/60")
+                    }
+                  >
+                    {t(b.key)}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

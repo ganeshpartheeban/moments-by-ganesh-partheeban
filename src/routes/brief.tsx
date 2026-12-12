@@ -9,9 +9,11 @@ import {
   MAX_MUST_HAVES,
   briefPayload,
   clearDraft,
+  enquiryLink,
   extractUrl,
   keepAfterSend,
   loadDraft,
+  mergePrefill,
   mustHaveLines,
   profileFor,
   saveDraft,
@@ -22,6 +24,7 @@ import {
   type BriefForm,
   type EventName,
   type FieldKey,
+  type Prefill,
 } from "@/lib/brief";
 import { markEngaged } from "@/lib/engagement";
 import { FORM_ENDPOINT, FORM_TOKEN } from "@/lib/form-config";
@@ -151,6 +154,9 @@ function BriefPage() {
   const [status, setStatus] = useState<Status>("idle");
   const [sent, setSent] = useState({ title: "", email: "" });
   const [mailto, setMailto] = useState("");
+  /** The instant reply's link: ties this brief to the enquiry's email thread. */
+  const [link, setLink] = useState<{ e: string; k: string } | null>(null);
+  const [fromEnquiry, setFromEnquiry] = useState(false);
   const honeypot = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -170,6 +176,20 @@ function BriefPage() {
     setRestored(hadDraft);
     setToday(todayIso());
     setReady(true);
+    const l = enquiryLink(window.location.search);
+    if (l && FORM_ENDPOINT) {
+      setLink(l);
+      fetch(`${FORM_ENDPOINT}?action=prefill&e=${l.e}&k=${l.k}`)
+        .then((r) => r.json() as Promise<Prefill>)
+        .then((d) => {
+          if (!d?.ok || !(d.name || d.email)) return;
+          setF((cur) => mergePrefill(cur, d, todayIso()));
+          setFromEnquiry(true);
+        })
+        .catch(() => {
+          // The form works the same without the prefill.
+        });
+    }
   }, []);
 
   // Every change is kept on this device, so a refresh or a closed tab loses nothing.
@@ -252,6 +272,10 @@ function BriefPage() {
     data.set("page", window.location.pathname);
     data.set("locale", locale);
     data.set("userAgent", navigator.userAgent);
+    if (link) {
+      data.set("enquiry", link.e);
+      data.set("key", link.k);
+    }
     for (const [k, v] of Object.entries(getAttribution())) data.set(k, v);
 
     const eventName = f.event === "Other" ? payload.eventOther || "Other" : f.event;
@@ -286,12 +310,13 @@ function BriefPage() {
       <section className="mx-auto max-w-[1800px] px-4 py-16 sm:px-6 sm:py-24 md:px-10">
         <p className="font-mono-label text-muted-foreground">Brief received · {sent.title}</p>
         <h1 className="mt-6 max-w-3xl font-display text-4xl leading-[1] tracking-tight text-balance sm:text-5xl md:text-7xl">
-          Got it. I'll read it and send your copy to{" "}
-          <em className="not-italic text-accent">{sent.email}</em>.
+          Got it. Your quote goes to <em className="not-italic text-accent">{sent.email}</em> within
+          12 hours.
         </h1>
         <p className="mt-8 max-w-xl text-muted-foreground md:text-lg">
-          Your copy and the quote follow within a day. If anything changes, just reply to that
-          email.
+          It comes with a copy of your answers
+          {link ? ", in the same email thread as my first reply" : ""}. If anything changes, just
+          reply to that email.
         </p>
         <div className="mt-10 flex flex-wrap items-center gap-8">
           <Link
@@ -327,8 +352,8 @@ function BriefPage() {
           </h1>
           <p className="text-muted-foreground md:col-span-5 md:text-lg">
             The base package is candid photography, by me, alone. Everything else is an add-on. Once
-            I've read your answers, you get a copy by email, so we both have it in writing. Takes
-            about three minutes.
+            I've read your answers, I email your quote with a copy of them, so we both have it in
+            writing. Takes about three minutes.
           </p>
         </div>
       </section>
@@ -342,6 +367,7 @@ function BriefPage() {
           <div className="md:col-span-8 lg:col-span-7">
             {ready && (
               <p className="mb-8 text-sm text-muted-foreground" aria-live="polite">
+                {fromEnquiry ? "Filled in from your enquiry: check it, then add the rest. " : ""}
                 {restored
                   ? "Welcome back. Your answers from last time are filled in."
                   : "Your answers are saved on this device as you type."}{" "}
@@ -731,12 +757,11 @@ function BriefPage() {
               <p className="font-mono-label text-muted-foreground">What happens next</p>
               <ol className="mt-4 space-y-3 text-sm">
                 <li className="flex gap-3">
-                  <span className="font-mono-label text-accent">1</span>I read the brief and email
-                  you a copy.
+                  <span className="font-mono-label text-accent">1</span>I read your brief.
                 </li>
                 <li className="flex gap-3">
-                  <span className="font-mono-label text-accent">2</span>I reply with a quote within
-                  a day: hours, price, add-ons, travel.
+                  <span className="font-mono-label text-accent">2</span>Within 12 hours, I email
+                  your quote (hours, price, add-ons, travel) with a copy of your answers.
                 </li>
                 <li className="flex gap-3">
                   <span className="font-mono-label text-accent">3</span>A 30% advance holds the

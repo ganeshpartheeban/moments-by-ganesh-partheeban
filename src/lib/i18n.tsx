@@ -159,7 +159,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.headline.l1": "Get in touch",
     "contact.headline.l2.accent": "send a note",
     "contact.body":
-      "Candid coverage across India. Replies within a day.",
+      "Candid coverage across India. Replies within 12 hours.",
     "contact.card.fastestReply": "Fastest reply",
     "contact.card.fullBriefs": "For full briefs",
     "contact.testimonials.label": "Words from clients",
@@ -181,6 +181,11 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.city": "City",
     "contact.form.eventType": "Event type",
     "contact.form.budget": "Budget (₹ INR)",
+    "contact.form.budget.1": "₹15,000 to ₹25,000",
+    "contact.form.budget.2": "₹25,000 to ₹50,000",
+    "contact.form.budget.3": "₹50,000 to ₹1,00,000",
+    "contact.form.budget.4": "Above ₹1,00,000",
+    "contact.form.budget.unsure": "Not sure yet",
     "contact.form.foundVia": "How did you find me?",
     "contact.form.foundVia.placeholder": "Choose one",
     "contact.form.foundVia.instagram": "Instagram",
@@ -201,7 +206,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.limit": "Limit reached",
     "contact.form.retry": "Try again ↻",
     "contact.form.sentNote":
-      "Enquiry received. I'll reply within a day.",
+      "Enquiry received. Check your inbox: I've sent a short form for your shoot details, and I'll reply personally within 12 hours.",
     "contact.form.limitNote":
       "You've already sent five enquiries from this device. Please email ganeshpartheeban@gmail.com directly for any follow-up.",
     "contact.form.errorNote": "Couldn't send. Please email ganeshpartheeban@gmail.com directly.",
@@ -236,7 +241,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "modal.label": "A note",
     "modal.headline.before": "Looking for a candid",
     "modal.headline.accent": "photographer",
-    "modal.body": "Drop a note and I'll get back within a day.",
+    "modal.body": "Drop a note and I'll get back within 12 hours.",
     "modal.cta.enquire": "Enquire",
     "modal.cta.work": "Browse work",
     "modal.footnote": "",
@@ -365,13 +370,13 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "meta.services.title": "Photography Services · Weddings, Events, Concerts · Ganesh Partheeban",
     "meta.services.desc": "Candid photography services across India · weddings, receptions, engagement and pre-wedding, family and cultural events, concerts, shows and behind-the-scenes. Event-based pricing. Bookings from Chennai, Bengaluru and across India.",
     "meta.contact.title": "Contact · Book Candid Wedding & Event Photography · Ganesh Partheeban",
-    "meta.contact.desc": "Book Ganesh Partheeban for candid wedding, reception, engagement, concert or event photography. Based in Chennai, available across India. Send an enquiry · replies within a day.",
+    "meta.contact.desc": "Book Ganesh Partheeban for candid wedding, reception, engagement, concert or event photography. Based in Chennai, available across India. Send an enquiry · replies within 12 hours.",
     "meta.press.title": "Press · Photographs by Ganesh Partheeban featured in editorial publications",
     "meta.press.desc": "Selected editorial features that have used Ganesh Partheeban's photographs · from The Hindu and NDTV Profit to UN ESCAP, Cornell University, and Condé Nast Traveller.",
     "meta.terms.title": "Terms & how I work · Ganesh Partheeban",
     "meta.terms.desc": "The rules for every shoot with Ganesh Partheeban, short: 30% advance holds the date, every unedited photograph within 24 hours, the edited set within 7 days, links live for 4 weeks, add-ons change the price.",
     "meta.brief.title": "Shoot brief · Tell Ganesh Partheeban what you need",
-    "meta.brief.desc": "A three-minute brief for your event: date, venue, hours, focus and add-ons. Ganesh Partheeban reads it and replies with your copy and a quote within a day.",
+    "meta.brief.desc": "A three-minute brief for your event: date, venue, hours, focus and add-ons. Ganesh Partheeban reads it and emails your quote within 12 hours.",
     "meta.work.title": "{title} · {kind} · Ganesh Partheeban",
     "meta.work.desc": "A short photographic story from {title} · documented candidly by Ganesh Partheeban in {location}, {date}.",
     "meta.service.title": "{name} in Chennai & across India · Ganesh Partheeban",
@@ -568,6 +573,11 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.city": "நகரம்",
     "contact.form.eventType": "நிகழ்வு வகை",
     "contact.form.budget": "பட்ஜெட் (₹ INR)",
+    "contact.form.budget.1": "₹15,000 முதல் ₹25,000 வரை",
+    "contact.form.budget.2": "₹25,000 முதல் ₹50,000 வரை",
+    "contact.form.budget.3": "₹50,000 முதல் ₹1,00,000 வரை",
+    "contact.form.budget.4": "₹1,00,000க்கு மேல்",
+    "contact.form.budget.unsure": "இன்னும் முடிவாகவில்லை",
     "contact.form.foundVia": "என்னை எப்படி கண்டுபிடித்தீர்கள்?",
     "contact.form.foundVia.placeholder": "ஒன்றைத் தேர்ந்தெடுங்கள்",
     "contact.form.foundVia.instagram": "இன்ஸ்டாகிராம்",
@@ -588,7 +598,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.limit": "வரம்பை எட்டிவிட்டது",
     "contact.form.retry": "மீண்டும் முயற்சிக்கவும் ↻",
     "contact.form.sentNote":
-      "கேள்வி பெறப்பட்டது. நீங்கள் அளித்த மின்னஞ்சல் முகவரிக்கு ஒன்று-இரண்டு நாட்களில் பதிலளிக்கிறேன்.",
+      "கேள்வி பெறப்பட்டது. உங்கள் மின்னஞ்சலைப் பாருங்கள்: உங்கள் நிகழ்வு விவரங்களுக்கான சிறிய படிவம் ஒன்றை அனுப்பியுள்ளேன். 12 மணி நேரத்திற்குள் நானே பதிலளிக்கிறேன்.",
     "contact.form.limitNote":
       "இந்த சாதனத்திலிருந்து ஐந்து கேள்விகளை ஏற்கனவே அனுப்பிவிட்டீர்கள். தொடர்புக்கு ganeshpartheeban@gmail.com என்ற முகவரிக்கு நேரடியாக மின்னஞ்சல் அனுப்பவும்.",
     "contact.form.errorNote":
@@ -626,7 +636,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "modal.cta.enquire": "கேட்க",
     "modal.cta.work": "முதலில் வேலையைப் பார்க்க",
     "modal.footnote":
-      "தேதி கிடைப்பின் அடிப்படையில் முன்பதிவுகள் உறுதி · ஒரு-இரண்டு நாட்களில் பதில்",
+      "தேதி கிடைப்பின் அடிப்படையில் முன்பதிவுகள் உறுதி · 12 மணி நேரத்திற்குள் பதில்",
 
     "cookie.body":
       "இந்த தளம் செயல்திறனுக்காக மட்டுமே குறைந்தபட்ச அத்தியாவசிய cookies-களைப் பயன்படுத்துகிறது. விளம்பரம் இல்லை, மூன்றாம் தரப்பு கண்காணிப்பு இல்லை.",
