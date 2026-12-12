@@ -69,6 +69,7 @@ const PRICE_DEFAULTS = {
   groups: 3000,        // group & family portraits, stage photos, band or cast photos
   directed: 3000,      // directed couple or bridal portraits
   advancePct: 30,
+  nextDayAdvancePct: 50, // the advance for a next-day booking
   validDays: 7,        // a quote lapses after this many days, or on the day before the event when that's sooner
   nextDay: 2,          // asked for the day before the event: this many times the usual price
 };
@@ -80,7 +81,7 @@ const FOLLOW_UP_DAYS_BEFORE = 2; // a quote's one reminder goes out this many da
 const REMINDER_HOUR = 11;        // ...at about 11:00, two hours after the owner's 9:00 digest lists it
 // Not "the full amount you pay": a quote can list travel and stay at actual cost, outside the total.
 const TAX_LINE = "Nothing is added for tax: no GST is charged or included. I'm not registered under GST, so I can't issue GST tax invoices, but you'll get a receipt for every payment.";
-const SCRIPT_VERSION = "2026-12-12.5";
+const SCRIPT_VERSION = "2026-12-12.6";
 const NEXT_DAY_LABEL = "Next-day booking";
 
 const HEADERS = [
@@ -700,7 +701,7 @@ function _autoReply(p, ref) {
   } else if (win === "next-day") {
     const lead = about ? "As it's tomorrow" : "As your date is tomorrow";
     const p3 = "I can take a next-day booking when the coverage starts at least " + MIN_NOTICE_HOURS + " hours after you got in touch" +
-      (_prices().nextDay > 1 ? ", and it's charged at " + _timesText() + " the usual price, since I rearrange my schedule to be there." : ".");
+      (_prices().nextDay > 1 ? ", and it's charged at " + _timesText() + " the usual price, since I rearrange my schedule to be there. The advance for a next-day booking is " + _prices().nextDayAdvancePct + "%." : ".");
     html += "<p>" + _esc(quick) + "</p>" +
       "<p>" + lead + ", the quickest way is to call or WhatsApp me now on " + tel + ", so we can settle the details today.</p>" +
       button(wa, "WhatsApp me now") + "<p>" + _esc(p3) + "</p>" +
@@ -1183,12 +1184,14 @@ function _quoteDefaults(c) {
     else if (/something else/i.test(a)) lines.push({ label: String(c.p.addonOther || "Add-on").slice(0, 120), amount: 0, note: "" });
     else lines.push({ label: a.slice(0, 120), amount: 0, note: "" });
   });
-  // Asked for the day before the event: a next-day booking, at twice the usual price.
+  // Asked for the day before the event: a next-day booking, at twice the usual price, with a bigger advance.
+  let advancePct = P.advancePct;
   if (P.nextDay > 1 && c.asked instanceof Date && _dateWindow(c.iso, c.asked) === "next-day") {
     const usual = lines.reduce(function (s, l) { return s + Math.max(0, l.amount); }, 0);
     lines.push({ label: NEXT_DAY_LABEL, amount: Math.round(usual * (P.nextDay - 1)), note: _nextDayNote() });
+    advancePct = P.nextDayAdvancePct;
   }
-  return { lines: lines, advancePct: P.advancePct, validDays: P.validDays, note: "",
+  return { lines: lines, advancePct: advancePct, validDays: P.validDays, note: "",
     floor: ex ? ex.floor : P.floor, exception: !!ex, prices: P };
 }
 
@@ -1424,6 +1427,7 @@ function _quotePage(kind, ref) {
     start: last && Array.isArray(last.lines) ? last : { lines: d.lines, advancePct: d.advancePct, validDays: d.validDays, note: "" },
     nextDay: d.prices.nextDay,
     nextDayLabel: NEXT_DAY_LABEL,
+    advancePcts: [d.prices.advancePct, d.prices.nextDayAdvancePct],
     quick: [
       { chip: "Extra hour", label: _extraLabel(1), amount: d.prices.extraHour },
     ].concat(d.prices.nextDay > 1 ? [{ chip: "Next-day (\u00D7" + d.prices.nextDay + ")", label: NEXT_DAY_LABEL, amount: 0, note: _nextDayNote(), double: true }] : []).concat([
@@ -1470,6 +1474,14 @@ function _quoteClient() {
     return Math.round(state.lines.reduce(function (s, l) { return l.label === ND ? s : s + Math.max(0, l.amount); }, 0) * (D.nextDay - 1));
   }
   state.lines.forEach(function (l) { if (l.label === ND) l.auto = l.amount === nextDayAmount(); });
+  // A next-day line brings the next-day advance; removing it puts the usual one back, unless the owner typed one.
+  state.pctAuto = state.advancePct === D.advancePcts[1] && state.lines.some(function (l) { return l.label === ND; });
+  function setPct(v, auto) {
+    state.advancePct = v;
+    state.pctAuto = auto;
+    var pe = document.getElementById("pct");
+    if (pe) pe.value = String(v);
+  }
   function syncNextDay() {
     state.lines.forEach(function (l) {
       if (l.label !== ND || !l.auto) return;
@@ -1509,7 +1521,11 @@ function _quoteClient() {
         oninput: function (e) { l.amount = Number(String(e.target.value).replace(/[^\d\-]/g, "")) || 0; l.auto = false; schedule(); } });
       l.amt = amt;
       var x = el("button", { type: "button", class: "x", "aria-label": "Remove line " + (i + 1), text: "\u00D7",
-        onclick: function () { state.lines.splice(i, 1); renderLines(); schedule(); } });
+        onclick: function () {
+          var gone = state.lines.splice(i, 1)[0];
+          // Without a next-day line, the next-day advance it brought goes back to the usual one.
+          if (gone && gone.label === ND && state.pctAuto && !state.lines.some(function (l) { return l.label === ND; })) setPct(D.advancePcts[0], false);
+          renderLines(); schedule(); } });
       var note = el("input", { class: "note", placeholder: "Small print (optional), e.g. At actual cost", "aria-label": "Line " + (i + 1) + " note", value: l.note,
         oninput: function (e) { l.note = e.target.value; schedule(); } });
       linesBox.appendChild(el("div", { class: "line" }, [label, amt, x, note]));
@@ -1581,11 +1597,13 @@ function _quoteClient() {
       // One next-day line, worked out from the other lines (schedule() fills in its amount).
       if (q.double) state.lines = state.lines.filter(function (l) { return l.label !== q.label; });
       state.lines.push({ label: q.label, amount: q.double ? 0 : q.amount, note: q.note || "", auto: !!q.double });
+      // A next-day booking's advance, unless the owner has already changed the usual one.
+      if (q.double && state.advancePct === D.advancePcts[0]) setPct(D.advancePcts[1], true);
       renderLines(); schedule(); } }));
   });
   chips.appendChild(el("button", { type: "button", text: "+ Blank line", onclick: function () {
     state.lines.push({ label: "", amount: 0, note: "" }); renderLines(); schedule(); } }));
-  var pct = el("input", { id: "pct", inputmode: "numeric", value: String(state.advancePct), oninput: function (e) { state.advancePct = Number(e.target.value) || 0; schedule(); } });
+  var pct = el("input", { id: "pct", inputmode: "numeric", value: String(state.advancePct), oninput: function (e) { state.advancePct = Number(e.target.value) || 0; state.pctAuto = false; schedule(); } });
   var days = el("input", { id: "days", inputmode: "numeric", value: String(state.validDays), oninput: function (e) { state.validDays = Number(e.target.value) || 0; schedule(); } });
   var note = el("textarea", { id: "note", rows: "3", placeholder: "A personal line above the quote (optional)", oninput: function (e) { state.note = e.target.value; schedule(); } });
   note.value = state.note;

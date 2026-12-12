@@ -31,7 +31,9 @@ import {
 } from "@/lib/brief";
 import {
   type Asks,
+  ADVANCE_PCT,
   MIN_NOTICE_HOURS,
+  NEXT_DAY_ADVANCE_PCT,
   OWNER_PHONE,
   OWNER_TEL,
   addDays,
@@ -162,11 +164,11 @@ function DateNote({ date, from }: { date: string; from: Date | null }) {
   const w = bookingWindow(date, now, from);
   const text =
     w.kind === "next-day"
-      ? `Tomorrow: a next-day booking, at twice the usual price, if the start is at least ${MIN_NOTICE_HOURS} hours ${from && askedEarlier(from, now) ? "after you got in touch" : "from now"}.`
+      ? `Tomorrow: a next-day booking, at twice the usual price with a ${NEXT_DAY_ADVANCE_PCT}% advance, if the start is at least ${MIN_NOTICE_HOURS} hours ${from && askedEarlier(from, now) ? "after you got in touch" : "from now"}.`
       : w.kind === "tomorrow"
         ? `Tomorrow. You got in touch on ${niceDay(w.askedDay)}, so it's the usual price, and the quote will need confirming today.`
         : w.kind === "maybe-next-day"
-          ? `Tomorrow. Please also call or WhatsApp me on ${OWNER_PHONE} so we can confirm today. If you first asked me about this date today, it's a next-day booking, at twice the usual price, and the start needs to be at least ${MIN_NOTICE_HOURS} hours after you got in touch.`
+          ? `Tomorrow. Please also call or WhatsApp me on ${OWNER_PHONE} so we can confirm today. If you first asked me about this date today, it's a next-day booking, at twice the usual price with a ${NEXT_DAY_ADVANCE_PCT}% advance, and the start needs to be at least ${MIN_NOTICE_HOURS} hours after you got in touch.`
           : w.kind === "short"
             ? `That's in ${w.days} days, so the quote will need confirming by ${niceDay(w.confirmBy)}.`
             : "";
@@ -564,7 +566,8 @@ function BriefPage() {
             <a href={`tel:${OWNER_TEL}`} className="border-b border-foreground hover:text-accent">
               {OWNER_PHONE}
             </a>{" "}
-            and we can confirm today. Next-day bookings are charged at twice the usual price.
+            and we can confirm today. Next-day bookings are charged at twice the usual price, with a{" "}
+            {NEXT_DAY_ADVANCE_PCT}% advance.
           </p>
         )}
         {(sent.soon === "tomorrow" || sent.soon === "maybe-next-day") && (
@@ -575,7 +578,7 @@ function BriefPage() {
             </a>{" "}
             and we can confirm today.
             {sent.soon === "maybe-next-day" &&
-              " If you first asked me about this date today, it's a next-day booking, at twice the usual price."}
+              ` If you first asked me about this date today, it's a next-day booking, at twice the usual price, with a ${NEXT_DAY_ADVANCE_PCT}% advance.`}
           </p>
         )}
         {sent.soon === "short" && sent.by && (
@@ -1048,8 +1051,8 @@ function BriefPage() {
                   your quote (hours, price, add-ons, travel) with a copy of your answers.
                 </li>
                 <li className="flex gap-3">
-                  <span className="font-mono-label text-accent">3</span>A 30% advance holds the
-                  date.
+                  <span className="font-mono-label text-accent">3</span>A {ADVANCE_PCT}% advance
+                  holds the date ({NEXT_DAY_ADVANCE_PCT}% for a next-day booking).
                 </li>
               </ol>
               <Link

@@ -36,10 +36,10 @@ export const TERMS_SECTIONS: TermsSection[] = [
     n: "02",
     title: "Booking",
     items: [
-      "Your date is confirmed once the 30% advance is received.",
+      "Your date is confirmed once the advance is received: 30% of the total, or 50% for a next-day booking.",
       "The remaining balance is due on the event day.",
       "Same-day bookings aren't possible: every shoot needs a little planning.",
-      "For an event tomorrow, call or WhatsApp me. A next-day booking is possible when the coverage starts at least 16 hours after you get in touch, at twice the usual price.",
+      "For an event tomorrow, call or WhatsApp me. A next-day booking is possible when the coverage starts at least 16 hours after you get in touch, at twice the usual price, with a 50% advance.",
       "Payment by UPI or bank transfer; the details come with your quote.",
       "Your brief, my quote and this page together form our agreement.",
     ],

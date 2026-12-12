@@ -9,6 +9,9 @@ export const OWNER_PHONE = "+91 98844 26838";
 export const OWNER_TEL = "+919884426838";
 /** Next-day bookings cost this many times the usual price. */
 export const NEXT_DAY_MULTIPLIER = 2;
+/** The advance, in percent: the usual one, and a next-day booking's. */
+export const ADVANCE_PCT = 30;
+export const NEXT_DAY_ADVANCE_PCT = 50;
 /** The least time between a request and the start of the event. */
 export const MIN_NOTICE_HOURS = 16;
 /** Dates fewer than this many days away are short notice. */
