@@ -1,5 +1,5 @@
 /**
- * Moments by Ganesh - enquiry intake (Google Apps Script Web App).
+ * Moments by Ganesh Partheeban - enquiry intake (Google Apps Script Web App).
  * Drop-in replacement for the existing script. Handles enquiry, notify,
  * testimonial and brief submissions; logs enquiries to the "Enquiries" sheet
  * and shoot briefs to the "Briefs" sheet; emails the owner; auto-replies to
@@ -209,7 +209,7 @@ function _notifyOwner(p, type, when) {
   const first = String(p.name || "there").split(" ")[0];
   const wa = _waLink(
     p.phone,
-    "Hi " + first + ", this is Ganesh from Moments. Thanks for your enquiry" +
+    "Hi " + first + ", this is Ganesh Partheeban. Thanks for your enquiry" +
       (p.eventType ? " about " + p.eventType : "") + ". When is a good time to chat?"
   );
   const lines = [
@@ -244,7 +244,7 @@ function _autoReply(p) {
   const first = String(p.name || "").split(" ")[0] || "there";
   const brochure = _cfg("BROCHURE_URL");
   const wa = "https://wa.me/" + OWNER_WHATSAPP + "?text=" +
-    encodeURIComponent("Hi Ganesh, I just sent an enquiry through your site.");
+    encodeURIComponent("Hi Ganesh Partheeban, I just sent an enquiry through your site.");
   const body = [
     "Hi " + first + ",",
     "",
@@ -262,7 +262,7 @@ function _autoReply(p) {
     "",
     "Warmly,",
     OWNER_NAME,
-    "Moments by Ganesh \u00B7 Chennai, available across India",
+    "Moments by Ganesh Partheeban \u00B7 Chennai, available across India",
     SITE_URL,
   ].join("\n");
   MailApp.sendEmail(email, "Thank you, I'll be in touch within a day", body, {
@@ -337,7 +337,7 @@ function _handleBrief(p, now) {
   if (notify) {
     try {
       const first = String(p.name || "there").split(" ")[0];
-      const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh. I have your brief for the " + _briefEvent(p) +
+      const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh Partheeban. I have your brief for the " + _briefEvent(p) +
         (p.date ? " on " + _niceDate(p.date) : "") + " and I'm putting the quote together.");
       const lines = sheetError
         ? ["NOT SAVED TO THE SHEET: " + sheetError + "  (check SHEET_ID in Script properties).",
@@ -379,7 +379,7 @@ function _sendBriefCopy(ref) {
   const first = String(p.name || "").split(" ")[0] || "there";
   const shoot = _briefEvent(p) + (p.date ? " on " + _niceDate(p.date) : "");
   // A contextual subject keeps every reply in one Gmail conversation, so no reference is needed.
-  MailApp.sendEmail(email, "Your " + shoot + " \u00B7 Moments by Ganesh",
+  MailApp.sendEmail(email, "Your " + shoot + " \u00B7 Moments by Ganesh Partheeban",
     ["Hi " + first + ",", "", "Thank you for sharing the details of your " + shoot + ". This is what we'll work from; I'll follow up with your quote.",
      "If anything changes, just reply to this email.", "", _briefLines(p, when instanceof Date ? when : new Date()), "",
      "Terms & how I work: " + SITE_URL + "/terms", "", "Warmly,", OWNER_NAME, SITE_URL].join("\n"),
@@ -479,7 +479,7 @@ function dailyFollowUpDigest() {
     const ts = r[idx["Timestamp"]];
     const when = ts instanceof Date ? Utilities.formatDate(ts, TZ, "d MMM") : "";
     const phone = r[idx["Phone"]];
-    const wa = phone ? " \u00B7 " + _waLink(phone, "Hi " + String(r[idx["Name"]] || "").split(" ")[0] + ", following up on your enquiry with Moments.") : "";
+    const wa = phone ? " \u00B7 " + _waLink(phone, "Hi " + String(r[idx["Name"]] || "").split(" ")[0] + ", this is Ganesh Partheeban, following up on your enquiry.") : "";
     return "- " + (r[idx["Name"]] || "?") + " \u00B7 " + (r[idx["EventType"]] || "") + " \u00B7 " +
       (r[idx["Date"]] || "no date") + " \u00B7 " + (r[idx["City/Location"]] || "") +
       " \u00B7 " + r[idx["Status"]] + " \u00B7 received " + when + " \u00B7 " + (r[idx["Email"]] || "") + wa;

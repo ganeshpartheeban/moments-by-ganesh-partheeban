@@ -27,7 +27,7 @@ const SETTINGS = ["Home", "Hall", "Outdoor", "Temple", "Other"] as const;
 const HOURS = ["2", "3", "4", "6", "8", "Full day"] as const;
 const GUESTS = ["Under 50", "50 to 150", "150 to 300", "300+"] as const;
 const FOCUS = ["Bride and the ceremony", "Everyone and everything"] as const;
-/** Everything beyond candid coverage by Ganesh alone. Each one changes the price. */
+/** Everything beyond candid coverage by Ganesh Partheeban alone. Each one changes the price. */
 const ADDONS: { v: string; d: string }[] = [
   { v: "Group & family portraits", d: "Posed. Needs a different lens and time set aside." },
   { v: "Directed couple portraits", d: "A short, guided session on the day." },

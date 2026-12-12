@@ -13,16 +13,16 @@ function buildWhatsAppMessage(pathname: string, locale: Locale): string {
     const found = CASE_STUDIES.find((s) => s.slug === storyMatch[1]);
     const story = found ? localize(found, locale) : undefined;
     if (story) {
-      return `Hi Ganesh, enquiring after seeing the "${story.title}" story (${story.location}).`;
+      return `Hi Ganesh Partheeban, enquiring after seeing the "${story.title}" story (${story.location}).`;
     }
   }
   if (pathname.startsWith("/services")) {
-    return "Hi Ganesh, I'd like to know more about your services.";
+    return "Hi Ganesh Partheeban, I'd like to know more about your services.";
   }
   if (pathname.startsWith("/about")) {
-    return "Hi Ganesh, I came across your About page and wanted to get in touch.";
+    return "Hi Ganesh Partheeban, I came across your About page and wanted to get in touch.";
   }
-  return "Hi Ganesh, I'd like to enquire about a shoot.";
+  return "Hi Ganesh Partheeban, I'd like to enquire about a shoot.";
 }
 
 export default function FloatingContact() {
@@ -62,7 +62,7 @@ export default function FloatingContact() {
         href={waHref}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Message Ganesh on WhatsApp"
+        aria-label="Message Ganesh Partheeban on WhatsApp"
         data-track="whatsapp-floating"
         className="group flex h-12 w-12 items-center justify-center rounded-full bg-accent text-background shadow-lg shadow-accent/30 transition-transform hover:scale-105 active:scale-95 md:h-14 md:w-14"
       >

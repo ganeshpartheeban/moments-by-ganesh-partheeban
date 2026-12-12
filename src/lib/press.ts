@@ -1,5 +1,5 @@
 /**
- * Editorial features · publications that have used Ganesh's photographs.
+ * Editorial features · publications that have used Ganesh Partheeban's photographs.
  *
  * Order is curated for visual prominence: highest-recognition outlets first
  * so they land in the most-visible grid cells.

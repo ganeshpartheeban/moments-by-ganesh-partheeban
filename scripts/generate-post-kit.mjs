@@ -237,7 +237,7 @@ Send it two or three days after the gallery is delivered, to one person, by name
 
 > Hi [Name], it was a pleasure photographing [event]. If you have a minute, a short Google review would help other families find me, and it means a lot. You can leave it here: [GOOGLE_REVIEW_LINK]
 >
-> Thank you again, Ganesh
+> Thank you again, Ganesh Partheeban
 
 Replace \`[GOOGLE_REVIEW_LINK]\` with the short link from your Google Business Profile (Get more reviews, Share review form).
 `;
