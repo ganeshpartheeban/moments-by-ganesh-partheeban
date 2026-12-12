@@ -325,6 +325,8 @@ function BookingEnquiry() {
   const { t } = useI18n();
   const [eventType, setEventType] = useState<EventType>("Wedding");
   const [status, setStatus] = useState<FormStatus>("idle");
+  /** Without an email there is no instant reply, so the thank-you note can't promise one. */
+  const [sentNoEmail, setSentNoEmail] = useState(false);
   const [budget, setBudget] = useState<string>("");
   const locationRef = useRef<string>("");
   const locationPromiseRef = useRef<Promise<void> | null>(null);
@@ -400,6 +402,7 @@ function BookingEnquiry() {
         budget: String(data.get("budget") || ""),
         city: String(data.get("city") || ""),
       });
+      setSentNoEmail(!email);
       setStatus("sent");
       markEngaged();
       form.reset();
@@ -635,7 +638,7 @@ function BookingEnquiry() {
           )}
           {status === "sent" && (
             <p className="mt-4 font-mono-label text-xs text-accent">
-              {t("contact.form.sentNote")}
+              {t(sentNoEmail ? "contact.form.sentNoteNoEmail" : "contact.form.sentNote")}
             </p>
           )}
           {status === "error" && (

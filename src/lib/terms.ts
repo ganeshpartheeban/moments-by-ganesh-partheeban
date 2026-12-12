@@ -108,7 +108,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
     items: [
       "Every quote is prepared for your event: dates, hours, inclusions and price.",
       "The price depends on the hours, the number of events, travel and any add-ons.",
-      "Share your brief and I'll reply with a quote within 12 hours.",
+      "Send an enquiry and you'll get a short form for your shoot details. Once you've filled it in, I reply with a quote within 12 hours.",
     ],
   },
 ];

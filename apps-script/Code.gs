@@ -6,8 +6,14 @@
  *    client gets an instant reply from the owner's Gmail with a link to the
  *    shoot brief (prefilled from the enquiry). That reply starts the email
  *    thread every later message joins.
- *  - Brief (/brief on the site): logged to the "Briefs" sheet and linked to the
- *    enquiry thread; the owner is emailed a "Review and quote" link.
+ *  - Brief (/brief on the site): opens only from a signed link (the instant
+ *    reply's, or one the owner sends). Logged to the "Briefs" sheet and linked to
+ *    the enquiry thread; the owner is emailed a "Review and quote" link. A brief
+ *    that arrives without a valid link is still logged (Status "No link") and the
+ *    owner is told, but it joins no enquiry.
+ *  - Brief link page (owner only): fill in what you know about a lead (from an
+ *    enquiry, WhatsApp or a call), then email the client a prefilled brief link,
+ *    in the enquiry thread when there is one, or copy the link.
  *  - Quote page (owner only): adjust the lines, preview, send a test, then send
  *    the quote as a reply in the same thread, with the client's brief below it.
  *  - Notify and testimonial forms, and a daily digest.
@@ -21,7 +27,10 @@
  *   PAYMENT_DETAILS  optional text shown under every quote (UPI ID, bank)
  *   PRICES           optional JSON overriding PRICE_DEFAULTS
  *   PRICE_EXCEPTIONS optional JSON list: [{"match":"name","date":"2027-01-26","base":10000}]
- * LINK_SECRET is created automatically the first time a link is signed.
+ * LINK_SECRET is created automatically the first time a link is signed. A lead's
+ * "Link key" column changes when the owner changes or removes its email on the
+ * brief link page (or puts someone else over it), which retires the links sent
+ * before and starts a new email thread. A corrected name alone changes nothing.
  *
  * Services > + > Gmail API must be enabled so the instant reply and the quote
  * share one email thread. Without it, mail still goes out (MailApp), unthreaded.
@@ -69,6 +78,7 @@ const HEADERS = [
   "IP location", "User agent", "Follow-up date", "Notes",
   "Ref", "Instant reply", "Thread ID", "Thread subject", "Brief",
   "Quote sent", "Quote total", "Quote",
+  "Venue", "Maps link", "Start time", "Hours", "Link key", "Checked",
 ];
 
 function _cfg(key) {
@@ -79,12 +89,14 @@ function _cfg(key) {
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.action === "prefill") {
-    try { return _json(_prefill(String(p.e || ""), String(p.k || ""))); } catch (err) { return _json({ ok: false }); }
+    // If the check itself fails, a good link can't be told from a bad one: "busy" lets the page
+    // open the form, and the brief is checked again when it is sent.
+    try { return _json(_prefill(String(p.e || ""), String(p.k || ""), String(p.s || ""))); } catch (err) { console.error("prefill failed: " + err); return _json({ ok: false, busy: true }); }
   }
-  if (p.action === "quote") {
+  if (p.action === "quote" || p.action === "link") {
     // Owner only. Everyone else gets JSON, never a page.
     if (!_isOwner()) return _json({ ok: false, error: "Not allowed. Open this link while signed in to the Google account that owns the script." });
-    return _quotePage(String(p.kind || ""), String(p.ref || ""));
+    return p.action === "quote" ? _quotePage(String(p.kind || ""), String(p.ref || "")) : _linkPage(String(p.ref || ""));
   }
   return _json({ ok: true, service: "Moments enquiry intake", time: new Date().toISOString() });
 }
@@ -290,6 +302,14 @@ function _set(found, h, v) {
   found.sheet.getRange(found.rowNo, i + 1).setValue(v);
   found.row[i] = v;
 }
+/** Like _set, but stored as text, so a date, a time, a phone number or an id stays as written. */
+function _setText(found, h, v) {
+  const i = found.idx[h];
+  if (i === undefined) return;
+  const t = v === undefined || v === null ? "" : String(v);
+  found.sheet.getRange(found.rowNo, i + 1).setNumberFormat("@").setValue(t);
+  found.row[i] = t;
+}
 
 /* ---------- links ---------- */
 
@@ -320,9 +340,31 @@ function _sign(text) {
   return bytes.map(function (b) { return ("0" + ((b + 256) % 256).toString(16)).slice(-2); }).join("").slice(0, 24);
 }
 
-/** The client's link from the instant reply: the brief, prefilled from their enquiry. */
-function _briefLink(ref) {
-  return SITE_URL + "/brief?e=" + ref + "&k=" + _sign("brief:" + ref);
+/**
+ * The client's brief link, prefilled from their enquiry. `salt` is the lead's "Link key": empty
+ * until the owner changes the lead's email, then a new one, which retires the older links.
+ */
+function _briefLink(ref, salt) {
+  salt = String(salt || "");
+  return SITE_URL + "/brief?e=" + ref + "&k=" + _sign("brief:" + ref + (salt ? ":" + salt : "")) + (salt ? "&s=" + salt : "");
+}
+
+/** True when `key` is this script's signature for the enquiry `ref` with the Link key `salt`. */
+function _linkOk(ref, key, salt) {
+  ref = String(ref || "");
+  key = String(key || "");
+  salt = String(salt || "");
+  return /^[a-f0-9]{16}$/.test(ref) && /^[a-f0-9]{24}$/.test(key) && (!salt || /^[a-f0-9]{8}$/.test(salt)) &&
+    key === _sign("brief:" + ref + (salt ? ":" + salt : ""));
+}
+
+/**
+ * A fresh Link key: 8 hex characters starting with a letter, so a web address can never read it
+ * as a number (the site would turn "1234e567" into "Infinity" and the link would stop opening).
+ */
+function _newSalt() {
+  const h = Utilities.getUuid().replace(/-/g, "").toLowerCase();
+  return "abcdef".charAt(parseInt(h.charAt(0), 16) % 6) + h.slice(1, 8);
 }
 
 /** The owner's quote page for an enquiry or a brief. */
@@ -331,22 +373,90 @@ function _quoteLink(kind, ref) {
   return base + "?action=quote&kind=" + kind + "&ref=" + encodeURIComponent(ref);
 }
 
-/** What the brief page may fill in from the enquiry behind its link. */
-function _prefill(ref, key) {
-  if (!/^[a-f0-9]{16}$/.test(ref) || key !== _sign("brief:" + ref)) return { ok: false };
-  if (!_allow("prefill", 300, 3600)) return { ok: false };
-  const f = _findRow(_openSheet(), "Ref", ref);
-  if (!f) return { ok: false };
-  const date = _get(f, "Date");
+/** The owner's page for sending a brief link: for an enquiry, or for a new lead without `ref`. */
+function _linkToolLink(ref) {
+  const base = _cfg("OWNER_TOOL_URL") || ScriptApp.getService().getUrl();
+  return base + "?action=link" + (ref ? "&ref=" + encodeURIComponent(ref) : "");
+}
+
+/** A cell as trimmed text; sheet dates as yyyy-MM-dd (or HH:mm for a time column). */
+function _cell(found, h, n) {
+  const v = _get(found, h);
+  const t = v instanceof Date ? Utilities.formatDate(v, TZ, h === "Start time" ? "HH:mm" : "yyyy-MM-dd") : String(v);
+  return t.trim().slice(0, n || 200);
+}
+
+/** The city the client typed; never the one guessed from their IP address. */
+function _typedCity(found) {
+  const city = _cell(found, "City/Location", 80);
+  return city && city === _cell(found, "IP location", 80) ? "" : city;
+}
+
+/**
+ * The brief page asks this when it opens. ok: the link is genuine, so the form opens. bad: it
+ * isn't, or the owner has since replaced it, so the form stays closed. found: the enquiry behind
+ * it was found, and what it already says comes along. threaded: the quote will join its thread.
+ */
+function _prefill(ref, key, salt) {
+  if (!_linkOk(ref, key, salt)) return { ok: false, bad: true };
+  if (!_allow("prefill", 300, 3600)) return { ok: true, found: false };
+  let f = null;
+  try { f = _findRow(_openSheet(), "Ref", ref); } catch (err) { console.error("prefill lookup failed: " + err); }
+  if (!f) return { ok: true, found: false };
+  if (_cell(f, "Link key", 40) !== String(salt || "")) return { ok: false, bad: true };
+  // Anyone can type someone else's email into a public form, so its words come along only when
+  // they read as what they claim to be. An unknown event and the message wait until the owner
+  // has checked the lead on the brief link page (where both are shown and editable).
+  const checked = !!_cell(f, "Checked", 40);
+  const et = _cell(f, "EventType", 80);
+  const phone = _cell(f, "Phone", 30);
   return {
     ok: true,
-    name: String(_get(f, "Name")).slice(0, 80),
-    email: String(_get(f, "Email")).slice(0, 120),
-    phone: String(_get(f, "Phone")).slice(0, 30),
-    eventType: String(_get(f, "EventType")).slice(0, 60),
-    date: date instanceof Date ? Utilities.formatDate(date, TZ, "yyyy-MM-dd") : String(date).slice(0, 40),
-    city: String(_get(f, "City/Location")).slice(0, 80),
+    found: true,
+    threaded: !!_cell(f, "Thread ID", 200),
+    name: _plainText(_cell(f, "Name", 100)),
+    email: _cell(f, "Email", 120),
+    phone: /^[+\d\s().\-]{6,20}$/.test(phone) ? phone : "",
+    eventType: checked || _knownEvent(et) ? et : "",
+    date: _safeDateText(_cell(f, "Date", 60)),
+    startTime: _cell(f, "Start time", 5),
+    hours: _cell(f, "Hours", 20),
+    venue: _cell(f, "Venue", 200),
+    mapsUrl: _cell(f, "Maps link", 500),
+    city: _plainText(_typedCity(f)),
+    budget: _cell(f, "Budget", 40),
+    notes: checked ? _cell(f, "Message", 2000) : "",
   };
+}
+
+/** Text from a public form, when it carries no address or link; "" otherwise. */
+function _plainText(t) {
+  t = String(t || "").replace(/\s+/g, " ").trim();
+  return /@|:\/\/|www\.|\.(com|in|net|org|me|io|co|link|app)\b/i.test(t) ? "" : t;
+}
+
+/** True for an event the contact form or the brief offers ("Wedding", "Family / Cultural"). */
+function _knownEvent(t) {
+  const v = String(t || "").trim();
+  return !!v && (_briefEventOf(v)[1] === "" || !!_enquiryEvent(v));
+}
+
+const MONTH_WORDS = ["jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july",
+  "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december"];
+const DATE_WORDS = ["or", "to", "and", "of", "the", "end", "early", "mid", "late", "around", "between", "first", "second",
+  "third", "fourth", "last", "week", "weekend", "next", "this", "year", "month", "tbd", "tba", "maybe", "approx", "likely",
+  "probably", "on", "in", "by"];
+
+/** A typed date that reads as one ("18 Oct 2027", "Oct or Nov 2027", "26-27 Jan"); "" otherwise. */
+function _safeDateText(t) {
+  t = String(t || "").replace(/\s+/g, " ").trim();
+  if (!t || _parseLooseDate(t)) return t;
+  if (t.length > 40 || !/^[A-Za-z0-9 ,.'\/&\-]+$/.test(t)) return "";
+  const words = t.toLowerCase().split(/[\s,.'\/&\-]+/).filter(function (w) { return w; });
+  const month = function (w) { return MONTH_WORDS.indexOf(w) >= 0; };
+  const fine = words.every(function (w) { return /^\d{1,4}(st|nd|rd|th)?$/.test(w) || month(w) || DATE_WORDS.indexOf(w) >= 0; });
+  const dated = words.some(function (w) { return /^\d/.test(w) || month(w); });
+  return fine && dated ? t : "";
 }
 
 /* ---------- email ---------- */
@@ -483,9 +593,13 @@ function _notifyOwner(p, type, when, ref, reply) {
     p.message || p.notes || "(none)",
   ];
   if (type === "enquiry") {
+    const r = String(reply || "");
     lines.unshift(
-      "Instant reply with the shoot-details link: " + (reply || "-"),
-      "Their brief will come to you as \"Shoot brief\" with a quote link.",
+      "Instant reply with the shoot-details link: " + (r || "-"),
+      /^sent/.test(r) ? "Their brief will come to you as \"Shoot brief\" with a quote link."
+        : r === "no valid email" ? "They gave no email, so they don't have the brief link yet. Ask for it (WhatsApp link below), then send the link from the page below."
+        : "The instant reply didn't go out, so they don't have the brief link yet. Send it from the page below.",
+      "Add details (venue, timings) and send the brief link yourself: " + _linkToolLink(ref),
       "To quote now, without waiting for the brief: " + _quoteLink("enquiry", ref),
       ""
     );
@@ -502,7 +616,9 @@ function _autoReply(p, ref) {
   const email = String(p.email || "").trim();
   const first = _firstName(p.name);
   const ev = _enquiryEvent(p.eventType);
-  const date = String(p.date || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
+  // Their date only when it reads as one: anyone can type someone else's email into a public form.
+  const iso = _parseLooseDate(p.date);
+  const date = iso ? _niceDate(iso) : _safeDateText(p.date);
   const about = ev ? "your " + ev + (date ? " on " + date : "") : "";
   const subject = "Your " + (ev ? ev + " " : "") + "enquiry" + DOT + BRAND;
   const link = _briefLink(ref);
@@ -512,7 +628,7 @@ function _autoReply(p, ref) {
     "<p>Hi " + _esc(first) + ",</p>" +
     "<p>Thank you for your enquiry" + (about ? " about " + _esc(about) : "") + ". " +
       "This is an automatic reply, so you have the next step straight away. I read every enquiry myself and will write to you personally " + REPLY_PROMISE + ".</p>" +
-    "<p>To plan the coverage and quote exactly what you need, I'd love a few details about the day: the venue, timings, hours and what matters most to you. It takes about three minutes.</p>" +
+    "<p>To plan the coverage and quote exactly what you need, I'd love a few details about the day: the venue, timings, hours and what matters most to you. I've filled in what you've already told me, so it takes about three minutes.</p>" +
     '<p style="margin:24px 0"><a href="' + link + '" style="display:inline-block;background:#1c1b19;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600">Fill in your shoot details</a></p>' +
     "<p>If you'd rather talk, call me on <a " + a + ' href="tel:+' + OWNER_WHATSAPP + '">' + OWNER_PHONE + "</a> or message me on <a " + a + ' href="' + wa + '">WhatsApp</a>.</p>' +
     _signature()
@@ -520,7 +636,7 @@ function _autoReply(p, ref) {
   const text = [
     "Hi " + first + ",", "",
     "Thank you for your enquiry" + (about ? " about " + about : "") + ". This is an automatic reply, so you have the next step straight away. I read every enquiry myself and will write to you personally " + REPLY_PROMISE + ".", "",
-    "To plan the coverage and quote exactly what you need, I'd love a few details about the day: the venue, timings, hours and what matters most to you. It takes about three minutes:",
+    "To plan the coverage and quote exactly what you need, I'd love a few details about the day: the venue, timings, hours and what matters most to you. I've filled in what you've already told me, so it takes about three minutes:",
     link, "",
     "If you'd rather talk, call or WhatsApp me on " + OWNER_PHONE + ".",
   ].join("\n") + "\n" + _signatureText();
@@ -549,6 +665,7 @@ const BRIEF_FIELDS = [
   ["Focus", "focus", "Focus"],
   ["Add-ons", "addons", "Add-ons"],
   ["Add-on details", "addonOther", "Add-on details"],
+  ["Budget", "budget", "Budget"],
   ["Not to photograph", "noPhoto", "Not to photograph"],
   ["Private event", "privateEvent", "Keep out of portfolio"],
   ["Must-haves", "mustHaves", "Must-haves"],
@@ -563,23 +680,33 @@ const BRIEF_HEADERS = ["Timestamp", "Ref", "Status"]
     "Enquiry ref", "Thread ID", "Thread subject", "Quote total", "Quote"]);
 
 function _handleBrief(p, now) {
+  // A brief belongs to a client's own link (the instant reply's, or one the owner sent). One that
+  // arrives without a valid link (an old copy of the page, a replaced link, a forged post) is still
+  // kept and the owner told, so a real client's answers are never lost, but it joins no enquiry.
+  const enqRef = String(p.enquiry || "");
+  const salt = String(p.salt || "");
+  let linked = _linkOk(enqRef, p.key, salt);
   // The brief is known by its context, e.g. "Mehendi \u00B7 Asha K \u00B7 26 Jan 2027"; nobody has to quote a code.
   let ref = _briefTitle(p);
   const addr = String(p.email || "").trim().toLowerCase();
   const notify = _allow("owner", OWNER_MAILS_PER_HOUR, 3600) && _allow("brief:" + addr, BRIEFS_PER_ADDRESS, 86400);
 
-  // Sent from the instant reply's link: join that enquiry's thread.
+  // Join the enquiry's thread.
   let enq = null;
-  const enqRef = String(p.enquiry || "");
-  if (/^[a-f0-9]{16}$/.test(enqRef) && String(p.key || "") === _sign("brief:" + enqRef)) {
+  if (linked) {
     try { enq = _findRow(_openSheet(), "Ref", enqRef); } catch (err) { console.error("enquiry lookup failed: " + err); }
+    if (enq && _cell(enq, "Link key", 40) !== salt) { linked = false; enq = null; }
   }
+  if (!linked) console.error("brief without a valid link: " + String(p.name || "?").slice(0, 60) + " <" + addr.slice(0, 120) + ">");
+
+  // The quote joins the enquiry's thread only when it goes to the address that thread went to.
+  const joins = !!(enq && _get(enq, "Thread ID") && _cell(enq, "Email", 120).toLowerCase() === addr);
 
   let sheetError = "";
-  const values = { "Status": notify ? "New" : "Rate-limited", "Source page": p.page, "Locale": p.locale,
+  const values = { "Status": !linked ? "No link" : notify ? "New" : "Rate-limited", "Source page": p.page, "Locale": p.locale,
     "UTM source": p.utm_source, "UTM medium": p.utm_medium, "UTM campaign": p.utm_campaign, "User agent": p.userAgent,
-    "Timestamp": now, "Enquiry ref": enq ? enqRef : "",
-    "Thread ID": enq ? _get(enq, "Thread ID") : "", "Thread subject": enq ? _get(enq, "Thread subject") : "" };
+    "Timestamp": now, "Enquiry ref": linked ? enqRef : "",
+    "Thread ID": joins ? _get(enq, "Thread ID") : "", "Thread subject": joins ? _get(enq, "Thread subject") : "" };
   BRIEF_FIELDS.forEach(function (f) { values[f[0]] = p[f[1]]; });
   try {
     const sheet = _openBriefSheet();
@@ -600,7 +727,7 @@ function _handleBrief(p, now) {
     try {
       _set(enq, "Brief", ref);
       const st = String(_get(enq, "Status"));
-      if (st === "New" || st === "Contacted" || !st) _set(enq, "Status", "Brief received");
+      if (st === "New" || st === "Contacted" || st === "Link sent" || !st) _set(enq, "Status", "Brief received");
     } catch (err) { console.error("enquiry update failed: " + err); }
   }
 
@@ -609,19 +736,22 @@ function _handleBrief(p, now) {
       const first = String(p.name || "there").split(" ")[0];
       const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh Partheeban. I have your brief for the " + _briefEvent(p) +
         (p.date ? " on " + _niceDate(p.date) : "") + " and I'm putting the quote together.");
-      const thread = enq && _get(enq, "Thread ID")
+      const thread = joins
         ? "The quote goes into their enquiry thread (\"" + _get(enq, "Thread subject") + "\")."
-        : "No enquiry thread, so the quote starts a new email to them.";
+        : enq && _get(enq, "Thread ID")
+          ? "They gave a different email on the brief, so the quote starts a new email to " + addr + "."
+          : "No enquiry thread, so the quote starts a new email to them.";
       const lines = sheetError
         ? ["NOT SAVED TO THE SHEET: " + sheetError + "  (check SHEET_ID in Script properties).",
            "The quote page needs the sheet row, so reply to the client yourself.", "", _briefLines(p, now)]
         : ["Review and quote:", _quoteLink("brief", ref), thread, "", _briefLines(p, now)];
+      if (!linked) lines.unshift("This brief came without the client's own link: from an old copy of the page, a link you've since replaced, or someone typing another person's details. Check it's genuine before you reply or quote.", "");
       if (wa) lines.push("", "WhatsApp the client: " + wa);
-      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief" + DOT + ref,
+      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief" + (linked ? "" : " (no link)") + DOT + ref,
         lines.join("\n"), _validEmail(addr) ? { replyTo: addr } : {});
     } catch (err) { console.error("brief notify failed: " + err); }
   }
-  return _json({ ok: true, ref: ref });
+  return _json(linked ? { ok: true, ref: ref } : { ok: false, kept: true, error: "This form opens from the link in your email." });
 }
 
 function _esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -746,16 +876,23 @@ function _loadCase(kind, ref) {
   if (kind === "enquiry") {
     const f = _findRow(_openSheet(), "Ref", ref);
     if (!f) throw new Error("No enquiry with this reference in the Enquiries sheet.");
-    let date = _get(f, "Date");
-    date = date instanceof Date ? Utilities.formatDate(date, TZ, "d MMM yyyy") : String(date).trim();
-    const ev = _enquiryEvent(_get(f, "EventType"));
+    const date = _cell(f, "Date", 60);
+    const nice = _niceDate(date);
+    // In the client's email, a date only when it reads as one ("on 26 Jan 2027", "on Oct or Nov 2027").
+    const iso = _parseLooseDate(date);
+    const when = iso ? _niceDate(iso) : _safeDateText(date);
+    const et = _cell(f, "EventType", 80);
+    // "Other" with no words (a lead saved before the event was known) reads as "your shoot".
+    const named = et && et.toLowerCase() !== "other" ? et : "";
+    const ev = _enquiryEvent(named) || (named ? _shootName({ eventType: named }) : "");
     const details = [["Name", _get(f, "Name")], ["Email", _get(f, "Email")], ["Phone", _get(f, "Phone")],
-      ["Event", _get(f, "EventType")], ["Date", date], ["City", _get(f, "City/Location")], ["Budget", _get(f, "Budget")],
+      ["Event", et], ["Date", nice], ["Coverage starts", _cell(f, "Start time", 5)], ["Hours", _cell(f, "Hours", 20)],
+      ["Venue", _get(f, "Venue")], ["Google Maps", _get(f, "Maps link")], ["City", _typedCity(f)], ["Budget", _get(f, "Budget")],
       ["Message", _get(f, "Message")]].filter(function (kv) { return String(kv[1]).trim(); })
       .map(function (kv) { return [kv[0], String(kv[1])]; });
-    return { kind: kind, ref: ref, found: f, p: {}, name: String(_get(f, "Name")), email: String(_get(f, "Email")).trim(),
-      phone: String(_get(f, "Phone")), date: date, shoot: ev ? "your " + ev + (date ? " on " + date : "") : "your shoot",
-      title: (String(_get(f, "EventType")) || "Enquiry") + (date ? DOT + date : ""),
+    return { kind: kind, ref: ref, found: f, p: { hours: _cell(f, "Hours", 20) }, name: String(_get(f, "Name")), email: String(_get(f, "Email")).trim(),
+      phone: String(_get(f, "Phone")), date: date, shoot: "your " + (ev || "shoot") + (when ? " on " + when : ""),
+      title: (named || "Enquiry") + (when ? DOT + when : ""),
       threadId: String(_get(f, "Thread ID")), threadSubject: String(_get(f, "Thread subject")), enquiryRef: ref, details: details };
   }
   throw new Error("Unknown kind");
@@ -907,8 +1044,8 @@ function quoteSend(kind, ref, q, test) {
   _set(c.found, "Quote", record);
   _set(c.found, "Status", "Quoted");
   if (!info && sent.threadId) {
-    _set(c.found, "Thread ID", sent.threadId);
-    _set(c.found, "Thread subject", subject);
+    _setText(c.found, "Thread ID", sent.threadId);
+    _setText(c.found, "Thread subject", subject);
   }
   // Keep the enquiry in step: quoted, and due for a follow-up when the quote lapses.
   try {
@@ -919,6 +1056,11 @@ function quoteSend(kind, ref, q, test) {
     }
   } catch (err) { console.error("enquiry update failed: " + err); }
   return { ok: true, to: c.email, threaded: !!info, total: _inr(b.total) };
+}
+
+/** Page data as JSON that is safe inside a <script> tag. */
+function _pageJson(data) {
+  return JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
 /** The owner's quote page: the client's details, editable lines, preview, send. */
@@ -946,7 +1088,7 @@ function _quotePage(kind, ref) {
       { label: "Discount", amount: -1000 },
     ],
   };
-  const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const json = _pageJson(data);
   const css = [
     "*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1c1b19;background:#f7f5f0}",
     "main{max-width:760px;margin:0 auto;padding:20px 16px 80px}h1{font-size:22px;margin:4px 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#6b6760;margin:28px 0 8px}",
@@ -1093,6 +1235,531 @@ function _quoteClient() {
   schedule();
 }
 
+/* ---------- brief links (owner only) ---------- */
+
+/** What the owner's page offers: the same lists as the brief on the site. */
+const BRIEF_EVENTS = ["Mehendi", "Haldi", "Sangeet", "Engagement", "Wedding", "Reception", "Family function", "Concert / show", "Portraits", "Other"];
+const BRIEF_HOURS = ["1", "2", "3", "4", "6", "8", "Full day"];
+const BRIEF_BUDGETS = ["\u20B915,000 to \u20B925,000", "\u20B925,000 to \u20B950,000", "\u20B950,000 to \u20B91,00,000", "Above \u20B91,00,000", "Not sure yet"];
+
+/** An enquiry's event as one of the brief's: [event, the words for "Other"]. */
+function _briefEventOf(t) {
+  const v = String(t || "").trim().replace(/\s+/g, " ");
+  if (!v) return ["", ""];
+  const low = v.toLowerCase();
+  for (let i = 0; i < BRIEF_EVENTS.length; i++) if (BRIEF_EVENTS[i].toLowerCase() === low) return [BRIEF_EVENTS[i], ""];
+  const map = { "family / cultural": "Family function", "event / concert / show": "Concert / show" };
+  return map[low] ? [map[low], ""] : ["Other", v.slice(0, 80)];
+}
+
+/** A typed date ("18 Oct 2027", "October 18, 2027", "18/10/2027", "2027-10-18") as yyyy-MM-dd, or "". */
+function _parseLooseDate(v) {
+  const t = String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  let y = 0, m = 0, d = 0, x = null;
+  if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) { y = +x[1]; m = +x[2]; d = +x[3]; }
+  else if ((x = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(t))) { d = +x[1]; m = +x[2]; y = +x[3]; }
+  else if ((x = /^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.?,? (\d{4})$/.exec(t))) { d = +x[1]; m = months.indexOf(x[2].slice(0, 3)) + 1; y = +x[3]; }
+  else if ((x = /^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(t))) { m = months.indexOf(x[1].slice(0, 3)) + 1; d = +x[2]; y = +x[3]; }
+  else return "";
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (m < 1 || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return "";
+  return y + "-" + ("0" + m).slice(-2) + "-" + ("0" + d).slice(-2);
+}
+
+/** The Google Maps link in what was pasted (Maps' Share copies the place name too), or "". */
+function _mapsUrl(v) {
+  const m = /https?:\/\/[^\s<>"]+/.exec(String(v || ""));
+  if (!m) return "";
+  const url = m[0].replace(/[),.;]+$/, "");
+  const h = /^https?:\/\/([^\/?#]+)(.*)$/i.exec(url);
+  if (!h) return "";
+  const host = h[1].toLowerCase();
+  const path = h[2];
+  const google = /^(www\.|maps\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
+  const ok = host === "maps.app.goo.gl" || (host === "goo.gl" && path.indexOf("/maps") === 0) ||
+    (host === "g.co" && path.indexOf("/kgs") === 0) ||
+    (google.test(host) && (host.indexOf("maps.") === 0 || path.indexOf("/maps") === 0));
+  return ok ? url : "";
+}
+
+/** The owner's answers, cleaned and checked: { d, errors }. */
+function _linkClean(raw, today) {
+  raw = raw || {};
+  const s = function (k, n) { return String(raw[k] === undefined || raw[k] === null ? "" : raw[k]).replace(/[\r\n]+/g, " ").trim().slice(0, n); };
+  const d = {
+    name: s("name", 100), email: s("email", 120), phone: s("phone", 30),
+    event: s("event", 40), eventOther: s("eventOther", 80), date: s("date", 10), startTime: s("startTime", 5),
+    hours: s("hours", 10), venue: s("venue", 200), mapsUrl: s("mapsUrl", 500), city: s("city", 80), budget: s("budget", 40),
+    notes: String(raw.notes || "").trim().slice(0, 2000), note: String(raw.note || "").trim().slice(0, 1500),
+  };
+  const errors = [];
+  if (d.name.length < 2) errors.push("Add the client's name.");
+  if (d.email && !_validEmail(d.email)) errors.push("That email doesn't look right.");
+  if (BRIEF_EVENTS.indexOf(d.event) < 0) d.event = "";
+  if (d.event !== "Other") d.eventOther = "";
+  if (d.date && !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) errors.push("Pick the date from the calendar, or leave it empty.");
+  else if (d.date && d.date < today) errors.push("That date has passed.");
+  if (d.startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.startTime)) errors.push("Pick the start time, or leave it empty.");
+  if (BRIEF_HOURS.indexOf(d.hours) < 0) d.hours = "";
+  if (BRIEF_BUDGETS.indexOf(d.budget) < 0) d.budget = "";
+  if (d.mapsUrl) {
+    const u = _mapsUrl(d.mapsUrl);
+    if (u) d.mapsUrl = u;
+    else errors.push("The Maps link should be a Google Maps link (in Maps: Share, then Copy link).");
+  }
+  return { d: d, errors: errors };
+}
+
+/** The email that brings the client their brief link: { subject, html, text }. */
+function _linkEmail(d, link) {
+  const p = { eventType: d.event, eventOther: d.eventOther };
+  const named = !!d.event && !(d.event === "Other" && !d.eventOther);
+  const what = (named ? _shootName(p) : "shoot") + (d.date ? " on " + _niceDate(d.date) : "");
+  const first = _firstName(d.name);
+  const wa = "https://wa.me/" + OWNER_WHATSAPP + "?text=" + encodeURIComponent("Hi Ganesh Partheeban, I have a question about my shoot.");
+  const a = 'style="color:#1c1b19"';
+  const ask = "Thank you for considering me for your " + what + ". To plan the coverage and send you an exact quote, I'd love a few details about the day: the venue, timings, hours and what matters most to you. I've filled in what I already know, so it takes about three minutes";
+  const noteHtml = d.note ? d.note.split(/\n{2,}/).map(function (para) { return "<p>" + _esc(para).replace(/\n/g, "<br>") + "</p>"; }).join("") : "";
+  const html = _mailHtml(
+    "<p>Hi " + _esc(first) + ",</p>" + noteHtml +
+    "<p>" + _esc(ask) + ".</p>" +
+    '<p style="margin:24px 0"><a href="' + link + '" style="display:inline-block;background:#1c1b19;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600">Fill in your shoot details</a></p>' +
+    "<p>If you'd rather talk, call me on <a " + a + ' href="tel:+' + OWNER_WHATSAPP + '">' + OWNER_PHONE + "</a> or message me on <a " + a + ' href="' + wa + '">WhatsApp</a>.</p>' +
+    _signature()
+  );
+  const text = ["Hi " + first + ",", ""].concat(d.note ? [d.note, ""] : [])
+    .concat([ask + ":", link, "", "If you'd rather talk, call or WhatsApp me on " + OWNER_PHONE + "."])
+    .join("\n") + "\n" + _signatureText();
+  return { subject: "Your " + what + DOT + BRAND, html: html, text: text };
+}
+
+/**
+ * Two spellings of one person's name, loosely: "Asha" and "Asha K", "Sri Devi" and "Sridevi",
+ * "K. Ravi" and "Ravi Krishnan" (initials, titles and word order aside).
+ */
+function _sameName(a, b) {
+  const words = function (t) {
+    return String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+  };
+  const wa = words(a);
+  const wb = words(b);
+  if (!wa.length || !wb.length) return true;
+  const ja = wa.join("");
+  const jb = wb.join("");
+  if (ja.indexOf(jb) >= 0 || jb.indexOf(ja) >= 0) return true;
+  const TITLES = ["dr", "mr", "mrs", "ms", "miss", "smt", "shri", "thiru", "tmt", "selvi"];
+  const names = function (w) { return w.filter(function (x) { return x.length > 1 && TITLES.indexOf(x) < 0; }); };
+  const na = names(wa);
+  const nb = names(wb);
+  const within = function (x, y) { return x.length > 0 && x.every(function (v) { return y.indexOf(v) >= 0; }); };
+  return within(na, nb) || within(nb, na);
+}
+
+/**
+ * Whether the owner's answers still describe the saved lead: the same email, a name that reads as
+ * the same person's (a corrected spelling is never taken for someone else), or the same phone when
+ * the emails don't say otherwise (a phone left over from the last lead doesn't count).
+ */
+function _samePerson(found, d) {
+  const was = _cell(found, "Email", 120).toLowerCase();
+  const now = String(d.email || "").trim().toLowerCase();
+  if (was && was === now) return true;
+  if (_sameName(_cell(found, "Name", 100), d.name)) return true;
+  const digits = function (t) { return String(t || "").replace(/\D/g, "").slice(-10); };
+  const phone = digits(_cell(found, "Phone", 30));
+  return phone.length >= 6 && phone === digits(d.phone) && (!was || !now);
+}
+
+/**
+ * Whether saving `d` over the lead retires the links sent so far and the email thread: both
+ * belong to the address they went to. So a changed or removed email retires them, and so does
+ * someone else's name over the lead. A corrected name alone keeps them.
+ */
+function _retires(found, d) {
+  const email = _cell(found, "Email", 120).toLowerCase();
+  return !_samePerson(found, d) || (!!email && email !== String(d.email || "").trim().toLowerCase());
+}
+
+/**
+ * Save the owner's answers to the enquiry `ref`, or to a new row for a new lead. Returns
+ * { found, retired } (retired: the links sent before stopped working), or { replace: name } when
+ * the answers describe someone else and that wasn't confirmed.
+ */
+function _linkSave(ref, d, replace) {
+  const sheet = _openSheet();
+  const values = {
+    "Name": d.name, "Email": d.email, "Phone": d.phone,
+    "EventType": d.event === "Other" ? d.eventOther || "Other" : d.event,
+    "Date": d.date, "Start time": d.startTime, "Hours": d.hours, "Venue": d.venue, "Maps link": d.mapsUrl,
+    "City/Location": d.city, "Budget": d.budget, "Message": d.notes,
+    "Checked": Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm"),
+  };
+  if (ref) {
+    const found = _findRow(sheet, "Ref", ref);
+    if (!found) throw new Error("No enquiry with this reference in the Enquiries sheet.");
+    // Typing a different person over a saved lead would replace them: the owner confirms first.
+    // A new name with the same email or phone is the same person, and just saves.
+    const was = _cell(found, "Name", 100);
+    if (!_samePerson(found, d) && !replace) return { replace: was };
+    const retired = _retires(found, d);
+    // What the page could only show as a hint (a date in words, an older budget, the city guessed
+    // from their IP address) stays as it is when the owner leaves the field empty.
+    const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+    const typed = _cell(found, "Date", 60);
+    const iso = _parseLooseDate(typed);
+    if (!d.date && typed && !(iso && iso >= today)) delete values["Date"];
+    const budget = _cell(found, "Budget", 40);
+    if (!d.budget && budget && BRIEF_BUDGETS.indexOf(budget) < 0) delete values["Budget"];
+    if (!d.city && _cell(found, "City/Location", 80) && !_typedCity(found)) delete values["City/Location"];
+    // A message longer than the page shows stays whole unless the owner changed it.
+    const msg = String(_get(found, "Message") || "").trim();
+    if (msg.length > 2000 && msg.slice(0, 2000).trim() === d.notes) delete values["Message"];
+    // A changed or removed email, or someone else, retires the links sent before (so a copy at
+    // the old address stops working), and the next email starts a new thread at the new one.
+    if (retired) {
+      _setText(found, "Link key", _newSalt());
+      _setText(found, "Thread ID", "");
+      _setText(found, "Thread subject", "");
+    }
+    Object.keys(values).forEach(function (h) { _setText(found, h, values[h]); });
+    return { found: found, retired: retired };
+  }
+  const now = new Date();
+  const fresh = _newRef();
+  _writeRow(sheet, Object.assign({ "Timestamp": now, "Type": "enquiry", "Status": "New", "Source page": "owner page",
+    "Ref": fresh, "Follow-up date": new Date(now.getTime() + 24 * 60 * 60 * 1000) }, values), ["Timestamp", "Follow-up date"]);
+  const found = _findRow(sheet, "Ref", fresh);
+  if (!found) throw new Error("Could not save the lead to the Enquiries sheet.");
+  return { found: found };
+}
+
+/** Called by the brief link page: problems, and the email as the client will see it. */
+function linkPreview(ref, raw) {
+  _ownerOnly();
+  const c = _linkClean(raw, Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"));
+  let thread = "";
+  if (ref) {
+    const found = _findRow(_openSheet(), "Ref", String(ref));
+    if (found && _get(found, "Thread ID") && !_retires(found, c.d)) thread = String(_get(found, "Thread subject"));
+  }
+  const m = _linkEmail(c.d, SITE_URL + "/brief");
+  return { errors: c.errors, to: c.d.email, html: m.html,
+    subject: thread ? "Re: " + thread.replace(/^(\s*re:\s*)+/i, "") : m.subject };
+}
+
+/** Called by the brief link page: save, then email the link to the client, send a test to the owner, or just return it. */
+function linkSend(ref, raw, mode, replace) {
+  _ownerOnly();
+  mode = String(mode || "");
+  if (mode !== "send" && mode !== "test" && mode !== "copy") throw new Error("Unknown action");
+  const c = _linkClean(raw, Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"));
+  if (mode === "send" && !c.d.email) c.errors.push("Add the client's email to send the link, or copy the link instead.");
+  if (c.errors.length) return { ok: false, errors: c.errors };
+  const saved = _linkSave(ref ? String(ref) : "", c.d, replace === true);
+  if (saved.replace !== undefined) return { ok: false, replace: saved.replace };
+  const found = saved.found;
+  const retired = !!saved.retired;
+  const fresh = String(_get(found, "Ref"));
+  const link = _briefLink(fresh, _cell(found, "Link key", 40));
+  const markSent = function () {
+    const st = String(_get(found, "Status"));
+    if (!st || st === "New" || st === "Contacted") _setText(found, "Status", "Link sent");
+  };
+  if (mode === "copy") {
+    markSent();
+    return { ok: true, ref: fresh, name: c.d.name, link: link, retired: retired };
+  }
+  const m = _linkEmail(c.d, link);
+  if (mode === "test") {
+    // Saved either way, and the page keeps this lead, so trying again never adds another.
+    try { _send({ to: _me(), subject: "[Test] " + m.subject, html: m.html, text: m.text }); } catch (err) {
+      console.error("link test failed: " + err);
+      return { ok: false, ref: fresh, name: c.d.name, retired: retired, errors: ["Saved, but the test didn't send: " + _errText(err) + "."] };
+    }
+    return { ok: true, test: true, to: _me(), ref: fresh, name: c.d.name, link: link, retired: retired };
+  }
+  const threadId = String(_get(found, "Thread ID"));
+  let info = null;
+  if (threadId && typeof Gmail !== "undefined") {
+    try { info = _threadInfo(threadId); } catch (err) { console.error("thread lookup failed: " + err); }
+  }
+  const base = info && info.subject ? info.subject : threadId ? String(_get(found, "Thread subject")) : "";
+  const subject = base ? "Re: " + String(base).replace(/^(\s*re:\s*)+/i, "") : m.subject;
+  let sent = null;
+  try {
+    sent = _send({ to: c.d.email, subject: subject, html: m.html, text: m.text,
+      threadId: info ? threadId : "", inReplyTo: info ? info.last : "", references: info ? info.refs : "" });
+  } catch (err) {
+    console.error("link send failed: " + err);
+    return { ok: false, ref: fresh, name: c.d.name, retired: retired, errors: ["Saved, but the email didn't send: " + _errText(err) + ". Try again in a minute."] };
+  }
+  // The email is out: a sheet problem from here on is reported, never retried as a second email.
+  let warning = "";
+  try {
+    if (!info && sent.threadId) {
+      _setText(found, "Thread ID", sent.threadId);
+      _setText(found, "Thread subject", subject);
+    }
+    markSent();
+  } catch (err) {
+    console.error("link bookkeeping failed: " + err);
+    warning = "Sent to " + c.d.email + ", but the sheet wasn't updated (" + _errText(err) + "). Set its Status to \u201CLink sent\u201D yourself.";
+  }
+  return { ok: true, to: c.d.email, threaded: !!info, ref: fresh, name: c.d.name, link: link, warning: warning, retired: retired };
+}
+
+function _errText(err) { return String(err && err.message || err).slice(0, 200); }
+
+/** The owner's page: what's known about a lead, editable, with the email preview and the actions. */
+function _linkPage(ref) {
+  let f = null;
+  if (ref) {
+    if (!/^[a-f0-9]{16}$/.test(ref)) return _json({ ok: false, error: "That isn't an enquiry reference." });
+    try { f = _findRow(_openSheet(), "Ref", ref); } catch (err) { return _json({ ok: false, error: String(err) }); }
+    if (!f) return _json({ ok: false, error: "No enquiry with this reference in the Enquiries sheet." });
+  }
+  const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  const g = function (h, n) { return f ? _cell(f, h, n) : ""; };
+  const ev = _briefEventOf(g("EventType", 80));
+  const typedDate = g("Date", 60);
+  const iso = _parseLooseDate(typedDate);
+  const dateOk = !!iso && iso >= today;
+  const budget = g("Budget", 40);
+  const hours = g("Hours", 20);
+  const time = g("Start time", 5);
+  const ts = f ? _get(f, "Timestamp") : "";
+  const data = {
+    ref: f ? ref : "",
+    today: today,
+    received: ts instanceof Date ? Utilities.formatDate(ts, TZ, "d MMM yyyy, h:mm a") : "",
+    status: g("Status", 40),
+    instant: g("Instant reply", 120),
+    threadSubject: g("Thread ID", 60) ? g("Thread subject", 200) : "",
+    typedDate: typedDate && !dateOk ? typedDate : "",
+    typedBudget: budget && BRIEF_BUDGETS.indexOf(budget) < 0 ? budget : "",
+    form: {
+      name: g("Name", 100), email: g("Email", 120), phone: g("Phone", 30), event: ev[0], eventOther: ev[1],
+      date: dateOk ? iso : "", startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : "",
+      hours: BRIEF_HOURS.indexOf(hours) >= 0 ? hours : "", venue: g("Venue", 200), mapsUrl: g("Maps link", 500),
+      city: f ? _typedCity(f) : "Chennai", budget: BRIEF_BUDGETS.indexOf(budget) >= 0 ? budget : "",
+      notes: g("Message", 2000), note: "",
+    },
+    events: BRIEF_EVENTS, hours: BRIEF_HOURS, budgets: BRIEF_BUDGETS,
+    newUrl: _linkToolLink(""),
+    quoteUrl: f ? _quoteLink("enquiry", ref) : "",
+  };
+  const css = [
+    "*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1c1b19;background:#f7f5f0}",
+    "main{max-width:760px;margin:0 auto;padding:20px 16px 80px}h1{font-size:22px;margin:4px 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#6b6760;margin:28px 0 8px}",
+    ".muted{color:#6b6760}.box{background:#fff;border:1px solid #e0dbd1;border-radius:10px;padding:14px}a{color:#1c1b19}",
+    ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.wide{grid-column:1/-1}label.field{display:block}label.field>span{display:block;font-size:13px;margin-bottom:4px}",
+    "input,textarea,select{font:inherit;width:100%;padding:9px 10px;border:1px solid #cfc8bb;border-radius:8px;background:#fff;color:#1c1b19}",
+    "button{font:inherit;cursor:pointer;border-radius:999px;border:1px solid #1c1b19;background:#fff;color:#1c1b19;padding:8px 14px}",
+    "button.primary{background:#1c1b19;color:#fff}button:disabled{opacity:.45;cursor:not-allowed}.hint{font-size:13px;color:#6b6760;margin:4px 0 0}",
+    ".err{color:#b42318;margin:8px 0 0}.ok{color:#1f7a3d}iframe{width:100%;height:560px;border:1px solid #e0dbd1;border-radius:10px;background:#fff}",
+    ".actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}#status{margin-top:12px;font-weight:600}.row{display:flex;gap:8px}.row input{flex:1}",
+    ".links{display:flex;flex-wrap:wrap;gap:16px;margin-top:6px;font-size:14px}[hidden]{display:none!important}@media (max-width:560px){.grid{grid-template-columns:1fr}}",
+  ].join("");
+  const html = "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\"><style>" + css + "</style></head><body><main id=\"app\"></main>" +
+    "<script>var DATA=" + _pageJson(data) + ";(" + _linkClient.toString() + ")();</script></body></html>";
+  return HtmlService.createHtmlOutput(html)
+    .setTitle("Brief link" + DOT + (f ? data.form.name || "enquiry" : "new lead"))
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+/** Runs in the owner's browser (serialised into the brief link page); never on the server. */
+function _linkClient() {
+  var D = DATA;
+  var app = document.getElementById("app");
+  var state = JSON.parse(JSON.stringify(D.form));
+  var ref = D.ref;
+  var busy = false, timer = null, ready = false, to = state.email;
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k.indexOf("on") === 0) n.addEventListener(k.slice(2), attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  var status = el("p", { id: "status", role: "status" });
+  var errBox = el("div", { id: "errors" });
+  var meta = el("p", { class: "muted", id: "meta" });
+  var frame = el("iframe", { id: "preview", sandbox: "", title: "Email preview" });
+  var testBtn = el("button", { type: "button", id: "test", text: "Send test to me", onclick: function () { act("test"); } });
+  var sendBtn = el("button", { type: "button", id: "send", class: "primary", text: "Send to client", onclick: function () { act("send"); } });
+  var copyBtn = el("button", { type: "button", id: "copy", text: "Save and copy the link", onclick: function () { act("copy"); } });
+  var linkInput = el("input", { id: "link", readonly: "", "aria-label": "The client's brief link" });
+  var copyAgain = el("button", { type: "button", id: "copyagain", text: "Copy", onclick: function () { copyLink(); } });
+  var linkBox = el("div", { id: "linkbox", class: "box", hidden: "" }, [
+    el("p", { class: "muted", text: "The client's link. It opens their form with these details filled in." }),
+    el("div", { class: "row" }, [linkInput, copyAgain]),
+  ]);
+
+  function buttons() {
+    testBtn.disabled = busy || !ready;
+    copyBtn.disabled = busy || !ready;
+    sendBtn.disabled = busy || !ready || !to;
+  }
+  function wrap(label, control, hint, wide) {
+    return el("label", { class: "field" + (wide ? " wide" : "") }, [el("span", { text: label }), control].concat(hint ? [el("p", { class: "hint", text: hint })] : []));
+  }
+  function input(key, label, type, hint, wide, extra) {
+    var i = el(type === "textarea" ? "textarea" : "input", { id: key, name: key });
+    if (type && type !== "textarea") i.setAttribute("type", type);
+    Object.keys(extra || {}).forEach(function (k) { i.setAttribute(k, extra[k]); });
+    i.value = state[key] || "";
+    i.addEventListener("input", function () { state[key] = i.value; schedule(); });
+    return wrap(label, i, hint, wide);
+  }
+  var otherRow = input("eventOther", "What is the event?", "text", "", true, { maxlength: "80" });
+  function select(key, label, options, hint) {
+    var s = el("select", { id: key, name: key });
+    s.appendChild(el("option", { value: "", text: "Not known yet" }));
+    options.forEach(function (o) { s.appendChild(el("option", { value: o, text: o })); });
+    s.value = state[key] || "";
+    s.addEventListener("change", function () {
+      state[key] = s.value;
+      if (key === "event") otherRow.hidden = s.value !== "Other";
+      schedule();
+    });
+    return wrap(label, s, hint, false);
+  }
+  otherRow.hidden = state.event !== "Other";
+
+  function schedule() {
+    clearTimeout(timer);
+    ready = false;
+    buttons();
+    timer = setTimeout(preview, 400);
+  }
+  function preview() {
+    google.script.run.withSuccessHandler(function (r) {
+      errBox.textContent = "";
+      r.errors.forEach(function (m) { errBox.appendChild(el("p", { class: "err", text: m })); });
+      to = r.to;
+      meta.textContent = (r.to ? "To: " + r.to : "No email yet: add one to send it, or copy the link.") + " \u00B7 Subject: " + r.subject;
+      threadLine.textContent = r.subject.indexOf("Re: ") === 0
+        ? "Sends as a reply in the thread \u201C" + r.subject.slice(4) + "\u201D."
+        : "No email thread yet, so this starts one. Their quote will reply in it.";
+      frame.setAttribute("srcdoc", r.html);
+      sendBtn.textContent = r.to ? "Send to " + r.to : "Send to client";
+      ready = r.errors.length === 0;
+      buttons();
+    }).withFailureHandler(function (e) {
+      errBox.textContent = "";
+      errBox.appendChild(el("p", { class: "err", text: String(e && e.message || e) }));
+    }).linkPreview(ref, state);
+  }
+  function copyLink() {
+    linkInput.focus();
+    linkInput.select();
+    var done = function () { copyAgain.textContent = "Copied"; setTimeout(function () { copyAgain.textContent = "Copy"; }, 2000); };
+    var fallback = function () { try { if (document.execCommand("copy")) done(); } catch (err) { /* select is enough */ } };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(linkInput.value).then(done, fallback); return; }
+    } catch (err) { /* use the fallback */ }
+    fallback();
+  }
+  function act(mode, replace) {
+    if (mode === "send" && !replace && !window.confirm("Email the brief link to " + to + "?")) return;
+    busy = true;
+    buttons();
+    status.className = "";
+    status.textContent = mode === "test" ? "Sending a test to you\u2026" : mode === "send" ? "Sending to " + to + "\u2026" : "Saving\u2026";
+    google.script.run.withSuccessHandler(function (r) {
+      busy = false;
+      buttons();
+      if (r.replace !== undefined) {
+        status.textContent = "";
+        if (window.confirm("This page is saved as " + r.replace + ". Replace " + r.replace + "\u2019s details with " + (state.name || "these") + "\u2019s?\n\nOK: " + (state.name || "they") + " takes over this lead, and the link " + r.replace + " was sent stops working.\nCancel: " + r.replace + "\u2019s lead stays as it is. For a separate lead, open New lead.")) act(mode, true);
+        else { status.className = "err"; status.textContent = "Not saved. For a different person, open New lead."; }
+        return;
+      }
+      // Saved, even when the email then failed: the page now edits that one lead.
+      if (r.ref) saved(r.ref, r.name);
+      var gone = r.retired ? " The link they were sent before has stopped working." : "";
+      if (!r.ok) { status.className = "err"; status.textContent = r.errors.join(" ") + gone; return; }
+      linkInput.value = r.link;
+      linkBox.hidden = false;
+      status.className = r.warning ? "err" : "ok";
+      status.textContent = r.warning ? r.warning : r.test ? "Test sent to " + r.to + ". Its button opens the client's real form, so you can check it." :
+        mode === "copy" ? "Saved. Copy the link below and send it to the client." :
+        "Sent to " + r.to + (r.threaded ? ", in the same email thread as their enquiry." : ".");
+      if (!r.warning) status.textContent += gone;
+      if (mode === "copy") copyLink();
+      preview();
+    }).withFailureHandler(function (e) {
+      busy = false;
+      buttons();
+      status.className = "err";
+      status.textContent = "Not done: " + String(e && e.message || e);
+    }).linkSend(ref, state, mode, !!replace);
+  }
+  /** After a save, this page edits that one lead, and its header says whose. */
+  function saved(r, name) {
+    ref = r;
+    name = name || state.name;
+    eyebrow.textContent = "Brief link for a saved lead";
+    title.textContent = name;
+    savedLine.textContent = "Saved as " + name + ". Changes here now update " + name + "\u2019s lead. For a different person, open New lead.";
+    savedLine.hidden = false;
+  }
+
+  var eyebrow = el("p", { class: "muted", text: D.ref ? "Brief link for an enquiry" + (D.received ? ", received " + D.received : "") : "Brief link for a new lead" });
+  var title = el("h1", { text: D.ref ? D.form.name || "Enquiry" : "Send a brief link" });
+  var savedLine = el("p", { class: "ok", id: "saved", hidden: "" });
+  var head = el("div", {}, [
+    eyebrow, title,
+    el("p", { class: "muted", text: "Fill in what you know. It's filled in on the client's form, where they can check and change it." }),
+    savedLine,
+  ]);
+  if (D.status) head.appendChild(el("p", { class: "muted", id: "state", text: "Status: " + D.status + (D.instant ? " \u00B7 Instant reply: " + D.instant : "") }));
+  var threadLine = el("p", { class: "muted", id: "thread", text: D.threadSubject
+    ? "Sends as a reply in the thread \u201C" + D.threadSubject + "\u201D."
+    : "No email thread yet, so this starts one. Their quote will reply in it." });
+  head.appendChild(threadLine);
+  var links = el("p", { class: "links" }, [el("a", { href: D.newUrl, target: "_top", text: "New lead" })].concat(D.quoteUrl ? [el("a", { href: D.quoteUrl, text: "Quote this enquiry" })] : []));
+  head.appendChild(links);
+
+  var client = el("div", { class: "grid" }, [
+    input("name", "Name", "text", "", true, { maxlength: "100", autocomplete: "off" }),
+    input("email", "Email", "email", "Their link and, later, their quote go here.", false, { maxlength: "120", autocomplete: "off" }),
+    input("phone", "WhatsApp number", "tel", "", false, { maxlength: "30", autocomplete: "off" }),
+  ]);
+  var event = el("div", { class: "grid" }, [
+    select("event", "Event", D.events, ""),
+    input("date", "Date", "date", D.typedDate ? "Their enquiry said \u201C" + D.typedDate + "\u201D." : "", false, { min: D.today }),
+    otherRow,
+    input("startTime", "Coverage starts at", "time", "", false, {}),
+    select("hours", "Hours of coverage", D.hours, "Used on their form only when the event offers it."),
+    input("venue", "Venue name and area", "text", "", true, { maxlength: "200" }),
+    input("mapsUrl", "Google Maps link", "url", "", true, { maxlength: "500", placeholder: "https://maps.app.goo.gl/\u2026" }),
+    input("city", "City", "text", "", false, { maxlength: "80" }),
+    select("budget", "Budget", D.budgets, D.typedBudget ? "Their enquiry said \u201C" + D.typedBudget + "\u201D." : ""),
+  ]);
+  var notes = el("div", { class: "grid" }, [
+    input("notes", "Their notes", "textarea", "Shows on their form under \u201CAnything else\u201D, so they can add to it.", true, { rows: "3", maxlength: "2000" }),
+  ]);
+  var note = el("div", { class: "grid" }, [
+    input("note", "A personal line above the standard text (optional)", "textarea", "", true, { rows: "3", maxlength: "1500" }),
+  ]);
+
+  [head,
+    el("h2", { text: "The client" }), client,
+    el("h2", { text: "The event" }), event,
+    el("h2", { text: "What they told you" }), notes,
+    el("h2", { text: "Your email" }), note,
+    errBox,
+    el("div", { class: "actions" }, [testBtn, sendBtn, copyBtn]), status, linkBox,
+    el("h2", { text: "Email preview" }), meta, frame,
+  ].forEach(function (n) { app.appendChild(n); });
+  schedule();
+}
+
 /* ---------- daily digest ---------- */
 
 /** Run once from the editor to install the 9:00 IST daily trigger. */
@@ -1144,16 +1811,19 @@ function dailyFollowUpDigest() {
     if (bl >= 2) {
       const bi = _headerIndex(bs);
       const waiting = bs.getRange(2, 1, bl - 1, bs.getLastColumn()).getValues().filter(function (r) {
-        return String(r[bi["Status"]] || "") === "New";
+        const st = String(r[bi["Status"]] || "");
+        return st === "New" || st === "No link";
       });
       if (waiting.length) {
         sections.push("Briefs waiting for a quote:\n\n" + waiting.map(function (r) {
-          return "- " + r[bi["Ref"]] + "\n  " + _quoteLink("brief", String(r[bi["Ref"]]));
+          const nolink = String(r[bi["Status"]] || "") === "No link" ? " (came without a link: check it's genuine)" : "";
+          return "- " + r[bi["Ref"]] + nolink + "\n  " + _quoteLink("brief", String(r[bi["Ref"]]));
         }).join("\n"));
       }
     }
   } catch (err) { console.error("digest briefs failed: " + err); }
   if (!sections.length) return;
+  sections.push("Send a brief link to a new lead (from WhatsApp or a call): " + _linkToolLink(""));
   MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Follow-up digest" + DOT + "leads and briefs waiting", sections.join("\n\n"));
 }
 

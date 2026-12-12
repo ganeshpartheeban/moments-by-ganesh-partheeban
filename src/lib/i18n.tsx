@@ -207,6 +207,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.retry": "Try again ↻",
     "contact.form.sentNote":
       "Enquiry received. Check your inbox: I've sent a short form for your shoot details, and I'll reply personally within 12 hours.",
+    "contact.form.sentNoteNoEmail": "Enquiry received. I'll reply personally within 12 hours.",
     "contact.form.limitNote":
       "You've already sent five enquiries from this device. Please email ganeshpartheeban@gmail.com directly for any follow-up.",
     "contact.form.errorNote": "Couldn't send. Please email ganeshpartheeban@gmail.com directly.",
@@ -354,8 +355,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "footer.idx.press": "In Words",
     "footer.idx.terms": "How I Work",
     "footer.terms": "Terms & how I work",
-    "footer.idx.brief": "The Brief",
-    "footer.brief": "Shoot brief",
+    "plain.terms": "Terms",
     "footer.idx.story": "Story · {name}",
     "footer.idx.service": "Service · {name}",
     "footer.idx.city": "Where I shoot · {name}",
@@ -599,6 +599,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.retry": "மீண்டும் முயற்சிக்கவும் ↻",
     "contact.form.sentNote":
       "கேள்வி பெறப்பட்டது. உங்கள் மின்னஞ்சலைப் பாருங்கள்: உங்கள் நிகழ்வு விவரங்களுக்கான சிறிய படிவம் ஒன்றை அனுப்பியுள்ளேன். 12 மணி நேரத்திற்குள் நானே பதிலளிக்கிறேன்.",
+    "contact.form.sentNoteNoEmail": "கேள்வி பெறப்பட்டது. 12 மணி நேரத்திற்குள் நானே பதிலளிக்கிறேன்.",
     "contact.form.limitNote":
       "இந்த சாதனத்திலிருந்து ஐந்து கேள்விகளை ஏற்கனவே அனுப்பிவிட்டீர்கள். தொடர்புக்கு ganeshpartheeban@gmail.com என்ற முகவரிக்கு நேரடியாக மின்னஞ்சல் அனுப்பவும்.",
     "contact.form.errorNote":
@@ -726,8 +727,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "footer.idx.press": "செய்திகளில்",
     "footer.idx.terms": "நான் பணிபுரியும் முறை",
     "footer.terms": "விதிமுறைகள் · நான் பணிபுரியும் முறை",
-    "footer.idx.brief": "புகைப்பட திட்டம்",
-    "footer.brief": "புகைப்பட திட்டப் படிவம்",
+    "plain.terms": "விதிமுறைகள்",
     "footer.idx.story": "கதை · {name}",
     "footer.idx.service": "சேவை · {name}",
     "footer.idx.city": "நான் செல்லும் இடம் · {name}",

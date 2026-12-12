@@ -51,10 +51,10 @@ function TermsPage() {
               A few simple things that apply to every shoot. Your quote carries the dates, hours and price; this page covers the rest.
             </p>
             <Link
-              to="/brief"
+              to="/contact"
               className="group mt-6 inline-flex items-center gap-2 border-b border-foreground pb-1 font-display text-lg transition-colors hover:border-accent hover:text-accent"
             >
-              Fill in the shoot brief
+              Send an enquiry
               <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </Link>
             <p className="mt-6 font-mono-label text-xs text-muted-foreground">Last updated {updated}</p>
@@ -102,10 +102,10 @@ function TermsPage() {
             </h2>
             <div className="md:col-span-4">
               <Link
-                to="/brief"
+                to="/contact"
                 className="group inline-flex items-center gap-2 border-b border-foreground pb-1 font-display text-lg transition-colors hover:border-accent hover:text-accent"
               >
-                Start the brief
+                Send an enquiry
                 <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </Link>
             </div>

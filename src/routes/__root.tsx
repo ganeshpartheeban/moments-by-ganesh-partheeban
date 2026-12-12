@@ -273,6 +273,8 @@ function RootComponent() {
 function RootShellContents() {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The shoot brief is a plain page: the name (home), the form and the terms, nothing else.
+  const plain = normalizePath(pathname) === "/brief";
 
   // Scroll to top on every route change (hash links still work · they
   // scroll themselves before this effect runs).
@@ -284,6 +286,23 @@ function RootShellContents() {
     });
     return unsub;
   }, [router]);
+
+  if (plain) {
+    return (
+      <>
+        <div className="flex min-h-screen flex-col">
+          <PlainHeader />
+          <main key={pathname} className="page-transition flex-1">
+            <Outlet />
+          </main>
+          <PlainFooter />
+        </div>
+        <Suspense fallback={null}>
+          <CookieNotice />
+        </Suspense>
+      </>
+    );
+  }
 
   return (
     <>
@@ -308,6 +327,41 @@ function RootShellContents() {
         <CookieNotice />
       </Suspense>
     </>
+  );
+}
+
+/** Header for plain pages (the shoot brief): the name links home, and the terms. */
+function PlainHeader() {
+  const { t } = useI18n();
+  return (
+    <header className="border-b border-border/60 bg-background">
+      <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 md:px-10">
+        <Link to="/" className="min-w-0">
+          <span className="block font-display text-base tracking-tight text-foreground sm:text-xl lg:text-2xl">
+            <em className="not-italic text-accent">{t("header.brand.prefix")}</em>{" "}
+            {t("header.brand.suffix")}
+          </span>
+        </Link>
+        <Link
+          to="/terms"
+          className="shrink-0 font-mono-label text-xs text-muted-foreground transition-colors hover:text-accent"
+        >
+          <span className="sm:hidden">{t("plain.terms")}</span>
+          <span className="hidden sm:inline">{t("footer.terms")}</span>
+        </Link>
+      </div>
+    </header>
+  );
+}
+
+function PlainFooter() {
+  const { t } = useI18n();
+  return (
+    <footer className="mt-10 border-t border-border bg-background">
+      <p className="mx-auto max-w-[1800px] px-4 py-6 text-xs text-muted-foreground sm:px-6 md:px-10">
+        © {new Date().getFullYear()} {t("footer.copyright.suffix")}
+      </p>
+    </footer>
   );
 }
 
@@ -486,7 +540,6 @@ const FOOTER_INDEX_BY_PATH: Record<string, { num: string; key: string }> = {
   "/press": { num: "05", key: "footer.idx.press" },
   "/stories": { num: "07", key: "footer.idx.stories" },
   "/terms": { num: "08", key: "footer.idx.terms" },
-  "/brief": { num: "09", key: "footer.idx.brief" },
 };
 
 function footerIndexFor(
@@ -646,10 +699,6 @@ function SiteFooter() {
             <span className="mx-2 text-accent">·</span>
             <Link to="/terms" className="border-b border-transparent transition-colors hover:border-accent hover:text-accent">
               {t("footer.terms")}
-            </Link>
-            <span className="mx-2 text-accent">·</span>
-            <Link to="/brief" className="border-b border-transparent transition-colors hover:border-accent hover:text-accent">
-              {t("footer.brief")}
             </Link>
           </p>
           <LanguageToggle variant="footer" />

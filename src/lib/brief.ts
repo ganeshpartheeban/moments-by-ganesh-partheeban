@@ -179,6 +179,15 @@ export const PROFILES: Record<EventName, Profile> = {
 
 export const profileFor = (event: EventName | ""): Profile => (event ? PROFILES[event] : BASE);
 
+/** Budget ranges, the same as the contact form's; coverage starts at ₹15,000. */
+export const BUDGETS = [
+  "₹15,000 to ₹25,000",
+  "₹25,000 to ₹50,000",
+  "₹50,000 to ₹1,00,000",
+  "Above ₹1,00,000",
+  "Not sure yet",
+] as const;
+
 export type BriefForm = {
   event: EventName | "";
   eventOther: string;
@@ -196,6 +205,7 @@ export type BriefForm = {
   focus: string;
   addons: AddonKey[];
   addonOther: string;
+  budget: string;
   noPhoto: string;
   privateEvent: boolean;
   mustHaves: string;
@@ -223,6 +233,7 @@ export const EMPTY_BRIEF: BriefForm = {
   focus: "",
   addons: [],
   addonOther: "",
+  budget: "",
   noPhoto: "",
   privateEvent: false,
   mustHaves: "",
@@ -278,8 +289,10 @@ export function mapsOk(v: string): boolean {
   if (h === "maps.app.goo.gl") return true;
   if (h === "goo.gl" && u.pathname.startsWith("/maps")) return true;
   if (h === "g.co" && u.pathname.startsWith("/kgs")) return true;
-  if (/^(www\.)?google\.[a-z.]{2,6}$/.test(h)) return u.pathname.startsWith("/maps");
-  return /^maps\.google\.[a-z.]{2,6}$/.test(h);
+  // Google's own domains only: google.com, google.co.in, google.com.au and the like.
+  const google = /^google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
+  if (h.startsWith("maps.")) return google.test(h.slice(5));
+  return google.test(h.replace(/^www\./, "")) && u.pathname.startsWith("/maps");
 }
 
 /** Local calendar day as YYYY-MM-DD. */
@@ -305,6 +318,7 @@ export const FIELD_ORDER: FieldKey[] = [
   "guests",
   "focus",
   "addonOther",
+  "budget",
   "mustHaves",
   "contactName",
   "contactPhone",
@@ -373,6 +387,7 @@ export function briefPayload(f: BriefForm): Record<string, string> {
       .map((a) => a.label)
       .join(", "),
     addonOther: f.addons.includes("other") ? f.addonOther.trim() : "",
+    budget: f.budget,
     noPhoto: f.noPhoto.trim(),
     privateEvent: f.privateEvent ? "Yes" : "No",
     mustHaves: mustHaveLines(f.mustHaves).join("\n"),
@@ -385,23 +400,43 @@ export function briefPayload(f: BriefForm): Record<string, string> {
 
 // ---- prefill from the enquiry (the link in the instant reply) ----
 
-/** The link's enquiry reference and key, when both look right. */
-export function enquiryLink(search: string): { e: string; k: string } | null {
+/**
+ * The link's enquiry reference and key, when both look right. `s` is set when the owner has
+ * re-issued the link (a corrected email), which retires the older links.
+ */
+export function enquiryLink(search: string): { e: string; k: string; s: string } | null {
   const q = new URLSearchParams(search);
   const e = q.get("e") ?? "";
   const k = q.get("k") ?? "";
-  return /^[a-f0-9]{16}$/.test(e) && /^[a-f0-9]{24}$/.test(k) ? { e, k } : null;
+  const s = q.get("s") ?? "";
+  if (s && !/^[a-f0-9]{8}$/.test(s)) return null;
+  return /^[a-f0-9]{16}$/.test(e) && /^[a-f0-9]{24}$/.test(k) ? { e, k, s } : null;
 }
 
-/** What the Apps Script returns for an enquiry link. */
+/**
+ * What the Apps Script returns for a link: `ok` says the link is genuine (the form opens),
+ * `bad` that it isn't (the only answer that keeps the form closed), `found` that the enquiry
+ * behind it was found, `busy` that the check couldn't run, `threaded` that the enquiry has
+ * an email thread the quote will join.
+ */
 export type Prefill = {
   ok?: boolean;
+  bad?: boolean;
+  found?: boolean;
+  busy?: boolean;
+  threaded?: boolean;
   name?: string;
   email?: string;
   phone?: string;
   eventType?: string;
   date?: string;
+  startTime?: string;
+  hours?: string;
+  venue?: string;
+  mapsUrl?: string;
   city?: string;
+  budget?: string;
+  notes?: string;
 };
 
 /** The contact form's event types, as brief events. */
@@ -412,6 +447,17 @@ const ENQUIRY_EVENTS: Record<string, EventName> = {
   "family / cultural": "Family function",
   "event / concert / show": "Concert / show",
 };
+
+/** An enquiry's event as a brief event; anything else becomes "Other" with its own words. */
+export function eventFromText(v: string): { event: EventName | ""; other: string } {
+  const t = v.trim().replace(/\s+/g, " ");
+  const low = t.toLowerCase();
+  if (!t) return { event: "", other: "" };
+  const own = EVENTS.find((e) => e.toLowerCase() === low);
+  if (own) return { event: own, other: "" };
+  if (ENQUIRY_EVENTS[low]) return { event: ENQUIRY_EVENTS[low], other: "" };
+  return { event: "Other", other: t.slice(0, 80) };
+}
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -435,27 +481,67 @@ export function parseLooseDate(v: string): string {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-/** Fill only what is still empty (the default city counts as empty); a past date is left out. */
-export function mergePrefill(f: BriefForm, d: Prefill, today: string): BriefForm {
-  const fill = (cur: string, v: string | undefined, blank = "") =>
-    cur.trim() && cur !== blank ? cur : (v ?? "").trim().slice(0, 200) || cur;
+/** Hours from the link, in the brief's own spelling ("3", "Full day"). */
+function hoursFrom(v: string): string {
+  const t = v.trim().toLowerCase();
+  if (/^full( |-)?day$/.test(t)) return "Full day";
+  const n = /^(\d{1,2})(?: ?(?:hours?|hrs?|h))?$/.exec(t);
+  return n ? String(Number(n[1])) : "";
+}
+
+/**
+ * Fill only what is still empty (the default city counts as empty). Choices that depend on the
+ * event are kept only when the event offers them; a date that can't be used comes back as a hint.
+ */
+export function mergePrefill(
+  f: BriefForm,
+  d: Prefill,
+  today: string,
+): { form: BriefForm; dateHint: string } {
+  const val = (v: string | undefined, n: number) => (v ?? "").trim().slice(0, n);
+  const fill = (cur: string, v: string | undefined, n: number, blank = "") =>
+    cur.trim() && cur !== blank ? cur : val(v, n) || cur;
   let next: BriefForm = {
     ...f,
-    name: fill(f.name, d.name),
-    email: fill(f.email, d.email),
-    phone: fill(f.phone, d.phone),
-    city: fill(f.city, d.city, EMPTY_BRIEF.city),
+    name: fill(f.name, d.name, 100),
+    email: fill(f.email, d.email, 120),
+    phone: fill(f.phone, d.phone, 20),
+    venue: fill(f.venue, d.venue, 200),
+    city: fill(f.city, d.city, 80, EMPTY_BRIEF.city),
+    notes: fill(f.notes, d.notes, 2000),
   };
-  const iso = parseLooseDate(d.date ?? "");
-  if (!next.date && iso && iso >= today) next = { ...next, date: iso };
-  const ev = ENQUIRY_EVENTS[(d.eventType ?? "").trim().toLowerCase()];
-  if (!next.event && ev) next = withEvent(next, ev);
-  return next;
+  const maps = val(d.mapsUrl, 500);
+  if (!next.mapsUrl.trim() && maps && mapsOk(maps)) next = { ...next, mapsUrl: extractUrl(maps) };
+  const time = val(d.startTime, 5);
+  if (!next.startTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+    next = { ...next, startTime: time };
+  const budget = val(d.budget, 40);
+  if (!next.budget && (BUDGETS as readonly string[]).includes(budget)) next = { ...next, budget };
+
+  let dateHint = "";
+  const typed = val(d.date, 60).replace(/[\r\n]+/g, " ");
+  if (!next.date && typed) {
+    const iso = parseLooseDate(typed);
+    if (iso && iso >= today) next = { ...next, date: iso };
+    else dateHint = typed;
+  }
+
+  const ev = eventFromText(val(d.eventType, 80));
+  if (!next.event && ev.event) {
+    next = withEvent(next, ev.event);
+    if (ev.event === "Other" && !next.eventOther.trim()) next = { ...next, eventOther: ev.other };
+  }
+  const hours = hoursFrom(val(d.hours, 20));
+  if (!next.hours && hours && profileFor(next.event).hours.includes(hours))
+    next = { ...next, hours };
+  return { form: next, dateHint };
 }
 
 // ---- on-device draft ----
 
-export const DRAFT_KEY = "rms-brief-draft-v1";
+/** One draft per link, so two enquiries on one device never mix. */
+export const draftKey = (e: string) => `rms-brief-draft-v2:${e}`;
+const OLD_DRAFT_KEY = "rms-brief-draft-v1";
 
 /** Only well-typed known fields survive, so an old or tampered draft can't break the form. */
 export function cleanDraft(raw: unknown): Partial<BriefForm> {
@@ -476,26 +562,92 @@ export function cleanDraft(raw: unknown): Partial<BriefForm> {
   return out;
 }
 
-export function loadDraft(): Partial<BriefForm> {
+/**
+ * What a device remembers for one link: the form as the client left it, and the form as the
+ * link alone filled it in (`base`). Only fields that differ from `base` are the client's own;
+ * the rest is filled in afresh on each visit, so the owner's later corrections show up.
+ * `old` marks a draft from before drafts were kept per link.
+ */
+export type Draft = { form: Partial<BriefForm>; base: Partial<BriefForm>; old?: boolean };
+
+export function loadDraft(e: string): Draft | null {
   try {
-    const t = localStorage.getItem(DRAFT_KEY);
-    return t ? cleanDraft(JSON.parse(t)) : {};
+    const t = localStorage.getItem(draftKey(e));
+    if (t) {
+      const o = JSON.parse(t) as { form?: unknown; base?: unknown } | null;
+      return { form: cleanDraft(o?.form), base: cleanDraft(o?.base) };
+    }
+    const old = localStorage.getItem(OLD_DRAFT_KEY);
+    return old ? { form: cleanDraft(JSON.parse(old)), base: {}, old: true } : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
-export function saveDraft(f: BriefForm) {
+/** The draft from before drafts were kept per link, once it has been taken over. */
+export function dropOldDraft() {
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(f));
+    localStorage.removeItem(OLD_DRAFT_KEY);
+  } catch {
+    // Nothing to drop.
+  }
+}
+
+/**
+ * The client's own changes from `draft`, on top of what the link fills in now (`base`).
+ * `own`: some of their answers are on the form. `lost`: their picks the event no longer
+ * offers (I changed the event since), which give way to what the link fills in now.
+ */
+export function applyDraft(
+  draft: Draft | null,
+  base: BriefForm,
+): { form: BriefForm; own: boolean; lost: string[] } {
+  if (!draft) return { form: base, own: false, lost: [] };
+  const was: BriefForm = { ...EMPTY_BRIEF, ...draft.base };
+  const saved: BriefForm = { ...EMPTY_BRIEF, ...draft.form };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const keys = Object.keys(EMPTY_BRIEF) as FieldKey[];
+  const mine = keys.filter((k) => !same(saved[k], was[k]));
+  let form: BriefForm = { ...base };
+  for (const k of mine) form = { ...form, [k]: saved[k] } as BriefForm;
+  const lost: string[] = [];
+  const ev = form.event;
+  if (ev) {
+    const p = PROFILES[ev];
+    const offers = { setting: p.settings, hours: p.hours, guests: p.guests, focus: p.focus };
+    for (const k of Object.keys(offers) as (keyof typeof offers)[]) {
+      const v = saved[k];
+      if (mine.includes(k) && v && !offers[k].includes(v)) {
+        lost.push(k === "hours" ? `${v} hours` : v);
+        form = { ...form, [k]: base[k] };
+      }
+    }
+    if (mine.includes("addons")) {
+      const before = profileFor(saved.event || was.event);
+      for (const a of saved.addons) {
+        if (!p.addons.some((x) => x.key === a)) {
+          lost.push(before.addons.find((x) => x.key === a)?.label ?? ADDON_BASE[a].label);
+        }
+      }
+    }
+    form = withEvent(form, ev);
+  }
+  // Only what is still on the form counts as theirs.
+  const own = mine.some((k) => same(form[k], saved[k]));
+  return { form, own, lost };
+}
+
+export function saveDraft(e: string, form: BriefForm, base: BriefForm) {
+  try {
+    localStorage.setItem(draftKey(e), JSON.stringify({ form, base }));
   } catch {
     // Storage blocked or full: the form still works, it just won't be remembered.
   }
 }
 
-export function clearDraft() {
+export function clearDraft(e: string) {
   try {
-    localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(draftKey(e));
   } catch {
     // Nothing to clear.
   }
