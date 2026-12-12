@@ -1,9 +1,13 @@
 /**
- * Moments by Ganesh · enquiry intake (Google Apps Script Web App).
+ * Moments by Ganesh - enquiry intake (Google Apps Script Web App).
  * Drop-in replacement for the existing script. Handles enquiry, notify,
  * testimonial and brief submissions; logs enquiries to the "Enquiries" sheet
  * and shoot briefs to the "Briefs" sheet; emails the owner; auto-replies to
- * clients (a brief is copied to the client in full); sends a daily digest.
+ * enquiries; sends a brief's copy to the client only when the owner clicks the
+ * link in the brief email; sends a daily digest.
+ *
+ * Keep this file plain ASCII (non-ASCII text in strings is written as \uXXXX)
+ * so copy-paste into the Apps Script editor can never garble it.
  *
  * Script Properties (Project Settings > Script properties) override the
  * constants below, so secrets need not live in the code:
@@ -79,9 +83,6 @@ function doPost(e) {
     const now = new Date();
     if (type === "brief") return _handleBrief(p, now);
     const followUp = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const sheet = _openSheet();
-    const idx = _headerIndex(sheet);
-
     const values = {
       "Timestamp": now,
       "Type": type,
@@ -107,11 +108,21 @@ function doPost(e) {
       "Follow-up date": followUp,
       "Notes": "",
     };
-    const row = new Array(sheet.getLastColumn()).fill("");
-    Object.keys(values).forEach(function (h) {
-      if (idx[h] !== undefined) row[idx[h]] = values[h] || "";
-    });
-    sheet.appendRow(row);
+    // A sheet problem must never lose an enquiry: the owner email below still goes out.
+    let sheetError = "";
+    try {
+      const sheet = _openSheet();
+      const idx = _headerIndex(sheet);
+      const row = new Array(sheet.getLastColumn()).fill("");
+      Object.keys(values).forEach(function (h) {
+        if (idx[h] !== undefined) row[idx[h]] = values[h] || "";
+      });
+      sheet.appendRow(row);
+    } catch (err) {
+      sheetError = String(err);
+      console.error("sheet write failed: " + err);
+    }
+    if (sheetError) p._sheetError = sheetError;
 
     const addr = String(p.email || "").trim().toLowerCase();
     if (_allow("owner", OWNER_MAILS_PER_HOUR, 3600)) {
@@ -140,7 +151,7 @@ function _resolveType(p) {
 /* ---------- sheet ---------- */
 
 function _openSheet() {
-  const ss = SpreadsheetApp.openById(_cfg("SHEET_ID"));
+  const ss = _spreadsheet();
   let sheet = ss.getSheetByName(SHEET_NAME);
   if (!sheet) sheet = ss.insertSheet(SHEET_NAME);
   if (sheet.getLastRow() === 0) {
@@ -160,6 +171,15 @@ function _openSheet() {
     sheet.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
   }
   return sheet;
+}
+
+/** The enquiry spreadsheet: SHEET_ID when set, else the spreadsheet this script is bound to. */
+function _spreadsheet() {
+  const id = _cfg("SHEET_ID");
+  if (id && id.indexOf("REPLACE_") !== 0) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error("Set SHEET_ID under Project Settings > Script properties");
+  return ss;
 }
 
 /** Map header name to 0-based column, honouring legacy header names. */
@@ -185,7 +205,7 @@ function _waLink(phone, text) {
 
 function _notifyOwner(p, type, when) {
   const label = type === "enquiry" ? "New enquiry" : type === "notify" ? "Notify signup" : "New testimonial";
-  const subject = label + " · " + (p.name || "anon") + (p.eventType ? " · " + p.eventType : "");
+  const subject = label + " \u00B7 " + (p.name || "anon") + (p.eventType ? " \u00B7 " + p.eventType : "");
   const first = String(p.name || "there").split(" ")[0];
   const wa = _waLink(
     p.phone,
@@ -211,6 +231,7 @@ function _notifyOwner(p, type, when) {
     "Message:",
     p.message || p.notes || "(none)",
   ];
+  if (p._sheetError) lines.unshift("NOT SAVED TO THE SHEET: " + p._sheetError + "  (check SHEET_ID in Script properties)", "");
   if (wa) lines.push("", "WhatsApp the client (prefilled): " + wa);
   const opts = {};
   if (p.email && type === "enquiry") opts.replyTo = p.email;
@@ -241,7 +262,7 @@ function _autoReply(p) {
     "",
     "Warmly,",
     OWNER_NAME,
-    "Moments by Ganesh · Chennai, available across India",
+    "Moments by Ganesh \u00B7 Chennai, available across India",
     SITE_URL,
   ].join("\n");
   MailApp.sendEmail(email, "Thank you, I'll be in touch within a day", body, {
@@ -287,30 +308,34 @@ function _handleBrief(p, now) {
   const ref = String(p.briefRef || "").slice(0, 24) || ("MB-" + Utilities.formatDate(now, TZ, "yyMMdd"));
   const addr = String(p.email || "").trim().toLowerCase();
   const notify = _allow("owner", OWNER_MAILS_PER_HOUR, 3600) && _allow("brief:" + addr, BRIEFS_PER_ADDRESS, 86400);
-  const sheet = _openBriefSheet();
-  const idx = _headerIndex(sheet);
+  let sheetError = "";
   const values = { "Ref": ref, "Status": notify ? "New" : "Rate-limited", "Source page": p.page, "Locale": p.locale,
     "UTM source": p.utm_source, "UTM medium": p.utm_medium, "UTM campaign": p.utm_campaign, "User agent": p.userAgent };
   BRIEF_FIELDS.forEach(function (f) { values[f[0]] = p[f[1]]; });
-  const row = new Array(sheet.getLastColumn()).fill("");
-  Object.keys(values).forEach(function (h) { if (idx[h] !== undefined) row[idx[h]] = values[h] || ""; });
-  // Store answers as text so "2027-01-26" and "16:00" are not turned into dates; the timestamp stays a real date.
-  const rowNo = sheet.getLastRow() + 1;
-  sheet.getRange(rowNo, 1, 1, row.length).setNumberFormat("@").setValues([row]);
-  if (idx["Timestamp"] !== undefined) sheet.getRange(rowNo, idx["Timestamp"] + 1).setNumberFormat("dd/MM/yyyy HH:mm").setValue(now);
+  try {
+    const sheet = _openBriefSheet();
+    const idx = _headerIndex(sheet);
+    const row = new Array(sheet.getLastColumn()).fill("");
+    Object.keys(values).forEach(function (h) { if (idx[h] !== undefined) row[idx[h]] = values[h] || ""; });
+    // Store answers as text so "2027-01-26" and "16:00" are not turned into dates; the timestamp stays a real date.
+    const rowNo = sheet.getLastRow() + 1;
+    sheet.getRange(rowNo, 1, 1, row.length).setNumberFormat("@").setValues([row]);
+    if (idx["Timestamp"] !== undefined) sheet.getRange(rowNo, idx["Timestamp"] + 1).setNumberFormat("dd/MM/yyyy HH:mm").setValue(now);
+  } catch (err) {
+    sheetError = String(err);
+    console.error("brief sheet write failed: " + err);
+  }
 
   if (notify) {
     try {
       const first = String(p.name || "there").split(" ")[0];
       const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh. I have your brief " + ref + " and I'm putting the quote together.");
-      const lines = [
-        "Check the answers, then send the client their copy with one click:",
-        _copyLink(ref),
-        "",
-        _briefLines(p, ref, now),
-      ];
+      const lines = sheetError
+        ? ["NOT SAVED TO THE SHEET: " + sheetError + "  (check SHEET_ID in Script properties).",
+           "The copy link needs the sheet row, so forward these answers to the client yourself.", "", _briefLines(p, ref, now)]
+        : ["Check the answers, then send the client their copy with one click:", _copyLink(ref), "", _briefLines(p, ref, now)];
       if (wa) lines.push("", "WhatsApp the client: " + wa);
-      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief " + ref + " · " + (p.name || "anon") + (p.eventType ? " · " + p.eventType : "") + (p.date ? " · " + p.date : ""),
+      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief " + ref + " \u00B7 " + (p.name || "anon") + (p.eventType ? " \u00B7 " + p.eventType : "") + (p.date ? " \u00B7 " + p.date : ""),
         lines.join("\n"), /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr) ? { replyTo: addr } : {});
     } catch (err) { console.error("brief notify failed: " + err); }
   }
@@ -343,7 +368,7 @@ function _sendBriefCopy(ref) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("the brief has no valid email");
   const when = row[idx["Timestamp"]];
   const first = String(p.name || "").split(" ")[0] || "there";
-  MailApp.sendEmail(email, "Your shoot brief " + ref + " · Moments by Ganesh",
+  MailApp.sendEmail(email, "Your shoot brief " + ref + " \u00B7 Moments by Ganesh",
     ["Hi " + first + ",", "", "Thank you for the brief. This is what we'll work from; I'll follow up with your quote.",
      "If anything changes, reply to this email and quote the reference.", "", _briefLines(p, ref, when instanceof Date ? when : new Date()), "",
      "Terms & how I work: " + SITE_URL + "/terms", "", "Warmly,", OWNER_NAME, SITE_URL].join("\n"),
@@ -370,7 +395,7 @@ function _briefLines(p, ref, when) {
 }
 
 function _openBriefSheet() {
-  const ss = SpreadsheetApp.openById(_cfg("SHEET_ID"));
+  const ss = _spreadsheet();
   let sheet = ss.getSheetByName(BRIEF_SHEET);
   if (!sheet) sheet = ss.insertSheet(BRIEF_SHEET);
   if (sheet.getLastRow() === 0) {
@@ -422,14 +447,14 @@ function dailyFollowUpDigest() {
     const ts = r[idx["Timestamp"]];
     const when = ts instanceof Date ? Utilities.formatDate(ts, TZ, "d MMM") : "";
     const phone = r[idx["Phone"]];
-    const wa = phone ? " · " + _waLink(phone, "Hi " + String(r[idx["Name"]] || "").split(" ")[0] + ", following up on your enquiry with Moments.") : "";
-    return "- " + (r[idx["Name"]] || "?") + " · " + (r[idx["EventType"]] || "") + " · " +
-      (r[idx["Date"]] || "no date") + " · " + (r[idx["City/Location"]] || "") +
-      " · " + r[idx["Status"]] + " · received " + when + " · " + (r[idx["Email"]] || "") + wa;
+    const wa = phone ? " \u00B7 " + _waLink(phone, "Hi " + String(r[idx["Name"]] || "").split(" ")[0] + ", following up on your enquiry with Moments.") : "";
+    return "- " + (r[idx["Name"]] || "?") + " \u00B7 " + (r[idx["EventType"]] || "") + " \u00B7 " +
+      (r[idx["Date"]] || "no date") + " \u00B7 " + (r[idx["City/Location"]] || "") +
+      " \u00B7 " + r[idx["Status"]] + " \u00B7 received " + when + " \u00B7 " + (r[idx["Email"]] || "") + wa;
   });
   MailApp.sendEmail(
     _cfg("NOTIFY_EMAIL"),
-    "Follow-up digest · " + due.length + " lead" + (due.length === 1 ? "" : "s") + " waiting",
+    "Follow-up digest \u00B7 " + due.length + " lead" + (due.length === 1 ? "" : "s") + " waiting",
     "Leads that are New or past their follow-up date:\n\n" + lines.join("\n") +
       "\n\nUpdate the Status column (Contacted, Quoted, Booked, Closed, Lost) to take a lead off this list."
   );
