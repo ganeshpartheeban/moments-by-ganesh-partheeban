@@ -35,9 +35,38 @@ function _cfg(key) {
   return v || CONFIG[key];
 }
 
-function doGet() {
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.action === "copy") {
+    // Link from the owner's brief email. The key is derived from the ref and the
+    // form token, so only someone holding that email can trigger the copy.
+    if (!p.ref || p.key !== _copyKey(String(p.ref))) return _html("That link isn't valid.");
+    try { return _html(_sendBriefCopy(String(p.ref))); } catch (err) { return _html("Could not send: " + _esc(String(err))); }
+  }
   return _json({ ok: true, service: "Moments enquiry intake", time: new Date().toISOString() });
 }
+
+/* ---------- abuse limits ---------- */
+
+/**
+ * True while `key` has been seen fewer than `limit` times in the last `seconds`.
+ * Backed by the script cache (best effort; a cache miss errs on the side of allowing).
+ */
+function _allow(key, limit, seconds) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const k = "rl:" + key;
+    const n = Number(cache.get(k) || 0) + 1;
+    cache.put(k, String(n), seconds);
+    return n <= limit;
+  } catch (err) {
+    return true;
+  }
+}
+const OWNER_MAILS_PER_HOUR = 20;   // notifications to the owner, all forms together
+const REPLIES_PER_DAY = 30;        // enquiry auto-replies, all addresses together
+const REPLIES_PER_ADDRESS = 2;     // enquiry auto-replies to one address per day
+const BRIEFS_PER_ADDRESS = 3;      // brief notifications about one address per day
 
 function doPost(e) {
   try {
@@ -84,8 +113,11 @@ function doPost(e) {
     });
     sheet.appendRow(row);
 
-    try { _notifyOwner(p, type, now); } catch (err) { console.error("notify failed: " + err); }
-    if (type === "enquiry") {
+    const addr = String(p.email || "").trim().toLowerCase();
+    if (_allow("owner", OWNER_MAILS_PER_HOUR, 3600)) {
+      try { _notifyOwner(p, type, now); } catch (err) { console.error("notify failed: " + err); }
+    }
+    if (type === "enquiry" && _allow("reply", REPLIES_PER_DAY, 86400) && _allow("reply:" + addr, REPLIES_PER_ADDRESS, 86400)) {
       try { _autoReply(p); } catch (err) { console.error("autoreply failed: " + err); }
     }
     return _json({ ok: true });
@@ -249,45 +281,88 @@ const BRIEF_FIELDS = [
 ];
 const BRIEF_HEADERS = ["Timestamp", "Ref", "Status"]
   .concat(BRIEF_FIELDS.map(function (f) { return f[0]; }))
-  .concat(["Source page", "Locale", "UTM source", "UTM medium", "UTM campaign", "User agent", "Quote sent", "Owner notes"]);
+  .concat(["Source page", "Locale", "UTM source", "UTM medium", "UTM campaign", "User agent", "Copy sent", "Quote sent", "Owner notes"]);
 
 function _handleBrief(p, now) {
   const ref = String(p.briefRef || "").slice(0, 24) || ("MB-" + Utilities.formatDate(now, TZ, "yyMMdd"));
+  const addr = String(p.email || "").trim().toLowerCase();
+  const notify = _allow("owner", OWNER_MAILS_PER_HOUR, 3600) && _allow("brief:" + addr, BRIEFS_PER_ADDRESS, 86400);
   const sheet = _openBriefSheet();
   const idx = _headerIndex(sheet);
-  const values = { "Timestamp": now, "Ref": ref, "Status": "New", "Source page": p.page, "Locale": p.locale,
-    "UTM source": p.utm_source, "UTM medium": p.utm_medium, "UTM campaign": p.utm_campaign, "User agent": p.userAgent, "Quote sent": "", "Owner notes": "" };
+  const values = { "Ref": ref, "Status": notify ? "New" : "Rate-limited", "Source page": p.page, "Locale": p.locale,
+    "UTM source": p.utm_source, "UTM medium": p.utm_medium, "UTM campaign": p.utm_campaign, "User agent": p.userAgent };
   BRIEF_FIELDS.forEach(function (f) { values[f[0]] = p[f[1]]; });
   const row = new Array(sheet.getLastColumn()).fill("");
   Object.keys(values).forEach(function (h) { if (idx[h] !== undefined) row[idx[h]] = values[h] || ""; });
-  sheet.appendRow(row);
+  // Store answers as text so "2027-01-26" and "16:00" are not turned into dates; the timestamp stays a real date.
+  const rowNo = sheet.getLastRow() + 1;
+  sheet.getRange(rowNo, 1, 1, row.length).setNumberFormat("@").setValues([row]);
+  if (idx["Timestamp"] !== undefined) sheet.getRange(rowNo, idx["Timestamp"] + 1).setNumberFormat("dd/MM/yyyy HH:mm").setValue(now);
 
-  const body = _briefLines(p, ref, now);
-  const who = (p.name || "anon") + (p.eventType ? " · " + p.eventType : "") + (p.date ? " · " + p.date : "");
-  try {
-    const wa = _waLink(p.phone, "Hi " + String(p.name || "there").split(" ")[0] + ", this is Ganesh. I have your brief " + ref + " and I'm putting the quote together.");
-    MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief " + ref + " · " + who, body + (wa ? "\n\nWhatsApp the client: " + wa : ""),
-      p.email ? { replyTo: p.email } : {});
-  } catch (err) { console.error("brief notify failed: " + err); }
-  const email = String(p.email || "").trim();
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+  if (notify) {
     try {
-      const first = String(p.name || "").split(" ")[0] || "there";
-      MailApp.sendEmail(email, "Your shoot brief " + ref + " · Moments by Ganesh",
-        ["Hi " + first + ",", "", "This is the brief we'll work from. I'll reply with a quote within a day.",
-         "If anything changes, reply to this email and quote the reference.", "", body, "",
-         "Terms & how I work: " + SITE_URL + "/terms", "", "Warmly,", OWNER_NAME, SITE_URL].join("\n"),
-        { name: OWNER_NAME, replyTo: _cfg("NOTIFY_EMAIL") });
-    } catch (err) { console.error("brief copy failed: " + err); }
+      const first = String(p.name || "there").split(" ")[0];
+      const wa = _waLink(p.phone, "Hi " + first + ", this is Ganesh. I have your brief " + ref + " and I'm putting the quote together.");
+      const lines = [
+        "Check the answers, then send the client their copy with one click:",
+        _copyLink(ref),
+        "",
+        _briefLines(p, ref, now),
+      ];
+      if (wa) lines.push("", "WhatsApp the client: " + wa);
+      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief " + ref + " · " + (p.name || "anon") + (p.eventType ? " · " + p.eventType : "") + (p.date ? " · " + p.date : ""),
+        lines.join("\n"), /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr) ? { replyTo: addr } : {});
+    } catch (err) { console.error("brief notify failed: " + err); }
   }
   return _json({ ok: true, ref: ref });
+}
+
+/** Key for the owner's copy link: nobody can forge it without the form token. */
+function _copyKey(ref) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ref + ":" + _cfg("FORM_TOKEN"), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ("0" + ((b + 256) % 256).toString(16)).slice(-2); }).join("").slice(0, 20);
+}
+function _copyLink(ref) {
+  return ScriptApp.getService().getUrl() + "?action=copy&ref=" + encodeURIComponent(ref) + "&key=" + _copyKey(ref);
+}
+
+/** Owner-triggered: email the client the answers from the Briefs row with this ref. */
+function _sendBriefCopy(ref) {
+  const sheet = _openBriefSheet();
+  const idx = _headerIndex(sheet);
+  const last = sheet.getLastRow();
+  if (last < 2 || idx["Ref"] === undefined) throw new Error("no briefs yet");
+  const refs = sheet.getRange(2, idx["Ref"] + 1, last - 1, 1).getValues();
+  let rowNo = -1;
+  for (let i = refs.length - 1; i >= 0; i--) { if (String(refs[i][0]) === ref) { rowNo = i + 2; break; } }
+  if (rowNo < 0) throw new Error("brief " + ref + " not found");
+  const row = sheet.getRange(rowNo, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const p = {};
+  BRIEF_FIELDS.forEach(function (f) { p[f[1]] = idx[f[0]] === undefined ? "" : row[idx[f[0]]]; });
+  const email = String(p.email || "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("the brief has no valid email");
+  const when = row[idx["Timestamp"]];
+  const first = String(p.name || "").split(" ")[0] || "there";
+  MailApp.sendEmail(email, "Your shoot brief " + ref + " · Moments by Ganesh",
+    ["Hi " + first + ",", "", "Thank you for the brief. This is what we'll work from; I'll follow up with your quote.",
+     "If anything changes, reply to this email and quote the reference.", "", _briefLines(p, ref, when instanceof Date ? when : new Date()), "",
+     "Terms & how I work: " + SITE_URL + "/terms", "", "Warmly,", OWNER_NAME, SITE_URL].join("\n"),
+    { name: OWNER_NAME, replyTo: _cfg("NOTIFY_EMAIL") });
+  if (idx["Copy sent"] !== undefined) sheet.getRange(rowNo, idx["Copy sent"] + 1).setValue(new Date());
+  return "Copy of " + _esc(ref) + " sent to " + _esc(email) + ".";
+}
+
+function _esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+function _html(msg) {
+  return HtmlService.createHtmlOutput('<p style="font:17px/1.5 system-ui, sans-serif; padding: 32px; max-width: 40rem">' + msg + "</p>");
 }
 
 /** The answers, one per line, identical in the owner's and the client's email. */
 function _briefLines(p, ref, when) {
   const lines = ["Reference: " + ref, "Received: " + Utilities.formatDate(when, TZ, "d MMM yyyy, h:mm a") + " IST", ""];
   BRIEF_FIELDS.forEach(function (f) {
-    const v = String(p[f[1]] || "").trim();
+    const raw = p[f[1]];
+    const v = raw instanceof Date ? Utilities.formatDate(raw, TZ, "d MMM yyyy") : String(raw || "").trim();
     if (!v) return;
     lines.push(v.indexOf("\n") >= 0 ? f[2] + ":\n  " + v.split("\n").join("\n  ") : f[2] + ": " + v);
   });

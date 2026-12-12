@@ -152,10 +152,10 @@ function BriefPage() {
       <section className="mx-auto max-w-[1800px] px-4 py-16 sm:px-6 sm:py-24 md:px-10">
         <p className="font-mono-label text-muted-foreground">Brief received · {ref}</p>
         <h1 className="mt-6 max-w-3xl font-display text-4xl leading-[1] tracking-tight text-balance sm:text-5xl md:text-7xl">
-          Got it. A copy is on its way to <em className="not-italic text-accent">{pref.email}</em>.
+          Got it. I'll read it and send your copy to <em className="not-italic text-accent">{pref.email}</em>.
         </h1>
         <p className="mt-8 max-w-xl text-muted-foreground md:text-lg">
-          I'll reply with a quote within a day. Keep the reference; it's on both our copies. If anything changes, reply to that email.
+          Your copy and the quote follow within a day, with this reference on them. If anything changes, reply to that email.
         </p>
         <Link to="/terms" className="group mt-10 inline-flex items-center gap-2 border-b border-foreground pb-1 font-display text-lg hover:border-accent hover:text-accent">
           Terms &amp; how I work
@@ -177,7 +177,7 @@ function BriefPage() {
             Tell me what you need. I'll quote <em className="not-italic text-accent">exactly</em> that.
           </h1>
           <p className="text-muted-foreground md:col-span-5 md:text-lg">
-            The base package is candid photography, by me, alone. Everything else is an add-on. A copy of your answers goes to you and to me, so we both have it in writing. Takes about three minutes.
+            The base package is candid photography, by me, alone. Everything else is an add-on. Once I've read your answers, you get a copy by email, so we both have it in writing. Takes about three minutes.
           </p>
         </div>
       </section>
@@ -379,7 +379,7 @@ function BriefPage() {
             <div className="border border-border p-6">
               <p className="font-mono-label text-muted-foreground">What happens next</p>
               <ol className="mt-4 space-y-3 text-sm">
-                <li className="flex gap-3"><span className="font-mono-label text-accent">1</span>Both of us get a copy by email, with a reference number.</li>
+                <li className="flex gap-3"><span className="font-mono-label text-accent">1</span>I read the brief and email you a copy, with a reference number.</li>
                 <li className="flex gap-3"><span className="font-mono-label text-accent">2</span>I reply with a quote within a day: hours, price, overtime rate, travel.</li>
                 <li className="flex gap-3"><span className="font-mono-label text-accent">3</span>A 30% advance holds the date.</li>
               </ol>
