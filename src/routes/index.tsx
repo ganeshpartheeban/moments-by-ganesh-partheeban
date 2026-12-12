@@ -2,13 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { GALLERY, formatExif } from "@/lib/gallery";
 import { Aperture, Camera, Film, Lens, Sparkle, ArrowUpRight } from "@/components/icons";
-import {
-  SITE_URL,
-  buildBreadcrumbLD,
-  buildImageGalleryLD,
-  ldScriptBody,
-} from "@/lib/seo";
+import { SITE_URL, buildBreadcrumbLD, buildImageGalleryLD, ldScriptBody } from "@/lib/seo";
 import { PRESS } from "@/lib/press";
+import { PressLogo } from "@/components/PressLogo";
 import { useI18n, translate, type Locale } from "@/lib/i18n";
 import { useColumnCount, distribute } from "@/lib/masonry";
 import { CASE_STUDIES } from "@/lib/case-studies";
@@ -20,19 +16,15 @@ import { CityLinks } from "@/components/SeoSections";
 const Lightbox = lazy(() => import("@/components/Lightbox"));
 
 const thumbBase = (i: number) => `/gallery-thumbs/g${i + 1}`;
-const THUMB_SIZES = "(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw";
+const THUMB_SIZES =
+  "(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw";
 const HERO_SIZES = "(min-width: 1024px) 40vw, (min-width: 640px) 50vw, 100vw";
 
 type IndexSearch = { photo?: number };
 
 function validateIndexSearch(search: Record<string, unknown>): IndexSearch {
   const raw = search.photo;
-  const n =
-    typeof raw === "number"
-      ? raw
-      : typeof raw === "string"
-        ? parseInt(raw, 10)
-        : NaN;
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? parseInt(raw, 10) : NaN;
   return Number.isFinite(n) ? { photo: n } : {};
 }
 
@@ -42,33 +34,31 @@ export const Route = createFileRoute("/")({
     const locale = (match.context as { locale: Locale }).locale;
     const tr = (k: string) => translate(locale, k);
     return {
-    meta: [
-      { title: tr("meta.home.title") },
-      { name: "description", content: tr("meta.home.desc") },
-      { property: "og:title", content: tr("meta.home.title") },
-      { property: "og:description", content: tr("meta.home.desc") },
-    ],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: ldScriptBody(
-          buildBreadcrumbLD([{ name: "Work", url: "/" }]),
-        ),
-      } as Record<string, string>,
-      {
-        type: "application/ld+json",
-        children: ldScriptBody(
-          buildImageGalleryLD(
-            GALLERY.map((p, i) => ({
-              url: `/gallery-thumbs/g${i + 1}-1000.jpg`,
-              width: p.width,
-              height: p.height,
-              alt: p.alt,
-            })),
+      meta: [
+        { title: tr("meta.home.title") },
+        { name: "description", content: tr("meta.home.desc") },
+        { property: "og:title", content: tr("meta.home.title") },
+        { property: "og:description", content: tr("meta.home.desc") },
+      ],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: ldScriptBody(buildBreadcrumbLD([{ name: "Work", url: "/" }])),
+        } as Record<string, string>,
+        {
+          type: "application/ld+json",
+          children: ldScriptBody(
+            buildImageGalleryLD(
+              GALLERY.map((p, i) => ({
+                url: `/gallery-thumbs/g${i + 1}-1000.jpg`,
+                width: p.width,
+                height: p.height,
+                alt: p.alt,
+              })),
+            ),
           ),
-        ),
-      } as Record<string, string>,
-    ],
+        } as Record<string, string>,
+      ],
     };
   },
   component: Index,
@@ -201,11 +191,7 @@ function Marquee() {
   );
 }
 
-
-
-const STORY_NUMBERS_SET = new Set<number>(
-  CASE_STUDIES.flatMap((s) => s.sequence),
-);
+const STORY_NUMBERS_SET = new Set<number>(CASE_STUDIES.flatMap((s) => s.sequence));
 
 function Stories() {
   const { t, locale } = useI18n();
@@ -223,19 +209,11 @@ function Stories() {
           </p>
           <h2 className="mt-4 max-w-2xl font-display text-3xl leading-[1.05] tracking-tight text-balance sm:text-4xl md:text-5xl lg:text-6xl">
             {t("home.stories.title.before")}{" "}
-            <em className="not-italic text-accent">
-              {t("home.stories.title.accent")}
-            </em>
-            .
+            <em className="not-italic text-accent">{t("home.stories.title.accent")}</em>.
           </h2>
-          <p className="mt-4 max-w-xl text-muted-foreground">
-            {t("home.stories.body")}
-          </p>
+          <p className="mt-4 max-w-xl text-muted-foreground">{t("home.stories.body")}</p>
         </div>
-        <Link
-          to="/services"
-          className="font-mono-label text-foreground hover:text-accent"
-        >
+        <Link to="/services" className="font-mono-label text-foreground hover:text-accent">
           {t("home.work.viewServices")}
         </Link>
       </div>
@@ -263,7 +241,11 @@ function OtherFrames() {
 
   const cols = useColumnCount(3);
   const columns = useMemo(
-    () => distribute(standaloneIndices.map((i) => GALLERY[i]), cols),
+    () =>
+      distribute(
+        standaloneIndices.map((i) => GALLERY[i]),
+        cols,
+      ),
     [cols, standaloneIndices],
   );
 
@@ -335,10 +317,7 @@ function OtherFrames() {
                       .join(" · ")
                   : "";
                 return (
-                  <figure
-                    key={galleryIndex}
-                    className="group"
-                  >
+                  <figure key={galleryIndex} className="group">
                     <button
                       type="button"
                       onClick={() => setOpenIndex(galleryIndex)}
@@ -436,10 +415,7 @@ function Philosophy() {
             </p>
             <h2 className="mt-4 font-display text-3xl leading-[1.05] tracking-tight text-balance sm:text-4xl md:text-5xl">
               {t("home.philosophy.title.before")}{" "}
-              <em className="not-italic text-accent">
-                {t("home.philosophy.title.accent")}
-              </em>
-              .
+              <em className="not-italic text-accent">{t("home.philosophy.title.accent")}</em>.
             </h2>
           </div>
           <div className="grid gap-px bg-border md:col-span-8 sm:grid-cols-2">
@@ -474,14 +450,9 @@ function Press() {
             </p>
             <h2 className="mt-4 font-display text-3xl leading-[1.05] tracking-tight text-balance sm:text-4xl md:text-5xl">
               {t("home.press.title.before")}{" "}
-              <em className="not-italic text-accent">
-                {t("home.press.title.accent")}
-              </em>
-              .
+              <em className="not-italic text-accent">{t("home.press.title.accent")}</em>.
             </h2>
-            <p className="mt-6 max-w-sm text-muted-foreground">
-              {t("home.press.body")}
-            </p>
+            <p className="mt-6 max-w-sm text-muted-foreground">{t("home.press.body")}</p>
             <Link
               to="/press"
               className="group mt-6 inline-flex items-center gap-2 border-b border-foreground pb-1 font-mono-label text-foreground transition-colors hover:border-accent hover:text-accent"
@@ -499,8 +470,11 @@ function Press() {
                   rel="noopener noreferrer"
                   className="group flex h-full items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-accent/[0.05] sm:px-6 sm:py-5"
                 >
-                  <span className="font-display text-base leading-tight text-foreground sm:text-lg">
-                    {p.name}
+                  <span className="flex min-w-0 items-center gap-3">
+                    {p.logo && <PressLogo src={p.logo} size="sm" />}
+                    <span className="font-display text-base leading-tight text-foreground sm:text-lg">
+                      {p.name}
+                    </span>
                   </span>
                   <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-accent" />
                 </a>
@@ -528,10 +502,7 @@ function CTA() {
               {t("home.cta.title.line1")}
               <br />
               {t("home.cta.title.line2.before")}{" "}
-              <em className="not-italic text-accent">
-                {t("home.cta.title.line2.accent")}
-              </em>
-              .
+              <em className="not-italic text-accent">{t("home.cta.title.line2.accent")}</em>.
             </h2>
           </div>
           <div className="md:col-span-4 md:pb-4">
@@ -550,18 +521,25 @@ function CTA() {
   );
 }
 
-
 function FeaturedStrip() {
   const { t } = useI18n();
-  const names = Array.from(new Set(PRESS.map((p) => p.name))).slice(0, 8);
+  // First appearance of each outlet, in curated order, with its logo.
+  const outlets = PRESS.filter((p, i) => PRESS.findIndex((q) => q.name === p.name) === i).slice(
+    0,
+    8,
+  );
   return (
     <section className="border-y border-border">
       <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-6 sm:px-6 md:flex-row md:items-center md:gap-10 md:px-10">
         <p className="shrink-0 font-mono-label text-muted-foreground">{t("home.featured.label")}</p>
         <ul className="flex flex-wrap items-center gap-x-6 gap-y-2 md:gap-x-8">
-          {names.map((n) => (
-            <li key={n} className="font-display text-lg leading-tight text-foreground/80 sm:text-xl">
-              {n}
+          {outlets.map((p) => (
+            <li
+              key={p.name}
+              className="flex items-center gap-2.5 font-display text-lg leading-tight text-foreground/80 sm:text-xl"
+            >
+              {p.logo && <PressLogo src={p.logo} size="sm" />}
+              {p.name}
             </li>
           ))}
           <li>

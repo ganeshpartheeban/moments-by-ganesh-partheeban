@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Aperture, Sparkle, ArrowUpRight } from "@/components/icons";
 import { absoluteUrl, buildBreadcrumbLD, ldScriptBody } from "@/lib/seo";
 import { PRESS, type PressCategory } from "@/lib/press";
+import { PressLogo } from "@/components/PressLogo";
 import { useI18n, translate, type Locale } from "@/lib/i18n";
 
 export const Route = createFileRoute("/press")({
@@ -9,23 +10,23 @@ export const Route = createFileRoute("/press")({
     const locale = (match.context as { locale: Locale }).locale;
     const tr = (k: string) => translate(locale, k);
     return {
-    meta: [
-      { title: tr("meta.press.title") },
-      { name: "description", content: tr("meta.press.desc") },
-      { property: "og:title", content: tr("meta.press.title") },
-      { property: "og:description", content: tr("meta.press.desc") },
-    ],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: ldScriptBody(
-          buildBreadcrumbLD([
-            { name: "Work", url: "/" },
-            { name: "Press", url: "/press" },
-          ]),
-        ),
-      } as Record<string, string>,
-    ],
+      meta: [
+        { title: tr("meta.press.title") },
+        { name: "description", content: tr("meta.press.desc") },
+        { property: "og:title", content: tr("meta.press.title") },
+        { property: "og:description", content: tr("meta.press.desc") },
+      ],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: ldScriptBody(
+            buildBreadcrumbLD([
+              { name: "Work", url: "/" },
+              { name: "Press", url: "/press" },
+            ]),
+          ),
+        } as Record<string, string>,
+      ],
     };
   },
   component: PressPage,
@@ -60,18 +61,13 @@ function PressPage() {
             <em className="not-italic text-accent">{t("press.headline.accent")}</em>{" "}
             {t("press.headline.after")}
           </h1>
-          <p className="text-muted-foreground md:col-span-5 md:text-lg">
-            {t("press.body")}
-          </p>
+          <p className="text-muted-foreground md:col-span-5 md:text-lg">{t("press.body")}</p>
         </div>
         <div className="mt-10 flex items-baseline gap-6 border-t border-border pt-6">
           <p className="font-display text-2xl text-foreground sm:text-3xl">
-            <span className="text-accent">{PRESS.length}</span>{" "}
-            {t("press.featuresLabel")}
+            <span className="text-accent">{PRESS.length}</span> {t("press.featuresLabel")}
           </p>
-          <p className="font-mono-label text-xs text-muted-foreground">
-            {t("press.andCounting")}
-          </p>
+          <p className="font-mono-label text-xs text-muted-foreground">{t("press.andCounting")}</p>
         </div>
       </section>
 
@@ -101,9 +97,12 @@ function PressPage() {
                     rel="noopener noreferrer"
                     className="group flex flex-col gap-3 bg-background p-6 transition-colors hover:bg-accent/[0.04] sm:p-8"
                   >
-                    <p className="font-mono-label text-xs text-muted-foreground">
-                      {hostnameOf(p.url)}
-                    </p>
+                    <div className="flex items-center gap-3">
+                      {p.logo && <PressLogo src={p.logo} />}
+                      <p className="font-mono-label text-xs text-muted-foreground">
+                        {hostnameOf(p.url)}
+                      </p>
+                    </div>
                     <h2 className="font-display text-2xl leading-tight tracking-tight sm:text-3xl">
                       {p.name}
                     </h2>
@@ -123,17 +122,11 @@ function PressPage() {
       <section className="mx-auto max-w-[1800px] px-4 py-10 sm:px-6 sm:py-16 md:px-10 md:py-20">
         <div className="grid items-end gap-10 md:grid-cols-12">
           <div className="md:col-span-8">
-            <p className="font-mono-label text-muted-foreground">
-              {t("press.outro.label")}
-            </p>
+            <p className="font-mono-label text-muted-foreground">{t("press.outro.label")}</p>
             <h2 className="mt-6 font-display text-4xl leading-[1] tracking-tight text-balance sm:text-5xl md:text-7xl">
               {t("press.outro.title.before")}
               <br />
-              also{" "}
-              <em className="not-italic text-accent">
-                {t("press.outro.title.accent")}
-              </em>
-              .
+              also <em className="not-italic text-accent">{t("press.outro.title.accent")}</em>.
             </h2>
           </div>
           <div className="md:col-span-4">
