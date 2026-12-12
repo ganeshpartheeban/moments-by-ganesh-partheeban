@@ -45,7 +45,7 @@ export type ServiceLine = {
 const commonFaqs = (extra: Faq[] = []): Faq[] => [
   {
     q: "How is pricing decided?",
-    a: "Pricing is event-based, never hourly. It starts from ₹15,000 per event and depends on the kind of event, its length and the number of functions. Send the date, venue and a short note through the enquiry form and I will reply with a clear quote.",
+    a: "Pricing is event-based. It starts from ₹15,000 per event, which covers up to 3 hours, and depends on the kind of event, its length and the number of functions. Send the date, venue and a short note through the enquiry form and I will reply with a clear quote.",
   },
   {
     q: "Do you travel outside Chennai?",
@@ -65,7 +65,7 @@ const commonFaqs = (extra: Faq[] = []): Faq[] => [
 const commonFaqsTa = (extra: Faq[] = []): Faq[] => [
   {
     q: "கட்டணம் எப்படி நிர்ணயிக்கப்படுகிறது?",
-    a: "கட்டணம் நிகழ்வின் அடிப்படையில்தான், மணி நேரத்தின் அடிப்படையில் அல்ல. ஒரு நிகழ்வுக்கு ₹15,000-இலிருந்து தொடங்குகிறது; நிகழ்வின் வகை, நேர அளவு, விழாக்களின் எண்ணிக்கை ஆகியவற்றைப் பொறுத்து மாறும். தேதி, இடம், சிறு குறிப்பு ஆகியவற்றை விசாரணைப் படிவத்தில் அனுப்புங்கள்; தெளிவான கட்டண விவரத்துடன் பதிலளிக்கிறேன்.",
+    a: "கட்டணம் நிகழ்வின் அடிப்படையில்தான். ஒரு நிகழ்வுக்கு ₹15,000-இலிருந்து தொடங்குகிறது, அதில் 3 மணி நேரம் வரை அடங்கும்; நிகழ்வின் வகை, நேர அளவு, விழாக்களின் எண்ணிக்கை ஆகியவற்றைப் பொறுத்து மாறும். தேதி, இடம், சிறு குறிப்பு ஆகியவற்றை விசாரணைப் படிவத்தில் அனுப்புங்கள்; தெளிவான கட்டண விவரத்துடன் பதிலளிக்கிறேன்.",
   },
   {
     q: "சென்னைக்கு வெளியே வருவீர்களா?",
@@ -96,7 +96,7 @@ export const SERVICES: ServiceLine[] = [
       "You get an honest, documentary record of the day: ritual, family, decor and emotion, in the order it unfolded. Delivery is digital only, through an online gallery.",
     ],
     whatYouGet: [
-      "Full-day candid coverage",
+      "Candid coverage for the hours you book, up to a full day",
       "A short pre-event briefing on rituals and key people",
       "All wedding rituals documented in sequence",
       "Family and group portraits, kept quick and relaxed",
@@ -141,7 +141,7 @@ export const SERVICES: ServiceLine[] = [
         "அந்த நாளின் நேர்மையான ஆவணப் பதிவு உங்களுக்குக் கிடைக்கும்: சடங்கு, குடும்பம், அலங்காரம், உணர்வு, எல்லாம் நடந்த வரிசையிலேயே. படங்கள் டிஜிட்டலாக மட்டும், ஆன்லைன் கேலரி வழியாக வழங்கப்படும்.",
       ],
       whatYouGet: [
-        "முழு நாள் கேண்டிட் கவரேஜ்",
+        "நீங்கள் பதிவு செய்யும் மணி நேரங்களுக்குக் கேண்டிட் கவரேஜ், ஒரு முழு நாள் வரை",
         "சடங்குகள், முக்கிய நபர்கள் பற்றிய சிறு முன்னறிவிப்பு உரையாடல்",
         "அனைத்துத் திருமணச் சடங்குகளும் வரிசைப்படி பதிவு",
         "குடும்ப மற்றும் குழுப் படங்கள், விரைவாகவும் இயல்பாகவும்",
@@ -386,7 +386,7 @@ export const SERVICES: ServiceLine[] = [
       },
       {
         q: "Is there a minimum duration for small home functions?",
-        a: "Coverage is priced per event rather than per hour, starting from ₹15,000. Tell me the function and its expected length and I will give a clear quote.",
+        a: "The base package covers up to 3 hours, from ₹15,000, which suits most home functions. Tell me the function and its expected length and I will give a clear quote.",
       },
     ]),
     ta: {
@@ -429,7 +429,7 @@ export const SERVICES: ServiceLine[] = [
         },
         {
           q: "சிறிய வீட்டு விழாக்களுக்குக் குறைந்தபட்ச நேரம் உண்டா?",
-          a: "கட்டணம் மணி நேரத்தின் அடிப்படையில் அல்ல, நிகழ்வின் அடிப்படையில், ₹15,000-இலிருந்து. விழா என்ன, எவ்வளவு நேரம் நடக்கும் எனச் சொல்லுங்கள்; தெளிவான கட்டண விவரம் தருகிறேன்.",
+          a: "அடிப்படைக் கட்டணமான ₹15,000-இல் 3 மணி நேரம் வரை அடங்கும்; பெரும்பாலான வீட்டு விழாக்களுக்கு அது போதும். விழா என்ன, எவ்வளவு நேரம் நடக்கும் எனச் சொல்லுங்கள்; தெளிவான கட்டண விவரம் தருகிறேன்.",
         },
       ]),
     },

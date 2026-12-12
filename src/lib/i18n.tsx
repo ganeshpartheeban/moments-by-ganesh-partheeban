@@ -66,7 +66,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "philosophy.05.body": "I personally photograph your event. One voice, one style.",
     "philosophy.06.title": "Event-based pricing",
     "philosophy.06.body":
-      "Priced by the event, never by the hour. No clock-watching.",
+      "One clear price per event, with 3 hours of coverage included. Extra hours are agreed upfront.",
 
     // Home · press strip
     "home.press.label": "Featured in",
@@ -134,7 +134,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "services.pricing.from": "From",
     "services.pricing.unit": "per event",
     "services.pricing.note":
-      "Event-based pricing, never hourly. Travel and stay quoted separately. Bookings confirmed by date availability.",
+      "Event-based pricing, with 3 hours of coverage included. Extra hours, travel and stay quoted separately. Bookings confirmed by date availability.",
     "services.delivery.label": "Delivery",
     "services.delivery.title": "Fast and shareable.",
     "services.delivery.body":
@@ -178,6 +178,16 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.phone": "WhatsApp number",
     "contact.form.email": "Email (optional)",
     "contact.form.date": "Event date",
+    "contact.form.date.unsure": "My date isn't fixed yet",
+    "contact.form.date.missing": "Pick the date, or tick “My date isn't fixed yet”.",
+    "contact.form.date.invalid":
+      "Pick a date from tomorrow onwards. Same-day bookings aren't possible.",
+    "contact.form.date.far":
+      "Pick a date within the next three years, or tick “My date isn't fixed yet”.",
+    "contact.form.date.nextDay":
+      "That's tomorrow: a next-day booking is possible at twice the usual price, if the event starts at least {hours} hours from now. For the quickest answer, call or WhatsApp me on {phone}.",
+    "contact.form.date.short":
+      "That's in {days} days, so I'll reply within 12 hours, and the quote will need confirming by {by}.",
     "contact.form.city": "City",
     "contact.form.eventType": "Event type",
     "contact.form.budget": "Budget (₹ INR)",
@@ -208,6 +218,10 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.sentNote":
       "Enquiry received. Check your inbox: I've sent a short form for your shoot details, and I'll reply personally within 12 hours.",
     "contact.form.sentNoteNoEmail": "Enquiry received. I'll reply personally within 12 hours.",
+    "contact.form.sentNote.short":
+      "Enquiry received. Your date is close, so I'll reply within 12 hours. Check your inbox for a short form for your shoot details.",
+    "contact.form.sentNote.nextDay":
+      "Enquiry received. As your event is tomorrow, please also call or WhatsApp me now on {phone}, and we can confirm today.",
     "contact.form.limitNote":
       "You've already sent five enquiries from this device. Please email ganeshpartheeban@gmail.com directly for any follow-up.",
     "contact.form.errorNote": "Couldn't send. Please email ganeshpartheeban@gmail.com directly.",
@@ -307,7 +321,8 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "svc.from": "From",
     "svc.perEvent": "per event",
     "svc.comingSoon.note": "Leave your email on the services page to be told when it launches.",
-    "svc.pricing.note": "Event-based, never hourly ({base}). Travel and stay quoted separately. Digital delivery only.",
+    "svc.pricing.note":
+      "Event-based ({base}, with 3 hours of coverage included). Extra hours, travel and stay quoted separately. Digital delivery only.",
     "svc.enquireAbout": "Enquire about this",
     "svc.whatYouGet": "What you get",
     "svc.idealFor": "Ideal for",
@@ -460,7 +475,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
       "உங்கள் நிகழ்வை நானே நேரடியாகப் படம்பிடிக்கிறேன். ஒரே குரல், ஒரே நடை.",
     "philosophy.06.title": "நிகழ்வு அடிப்படையிலான விலை",
     "philosophy.06.body":
-      "மணி அடிப்படையில் அல்ல, நிகழ்வின் அடிப்படையில் விலை. நேர கண்காணிப்பு இல்லை.",
+      "ஒவ்வொரு நிகழ்வுக்கும் ஒரு தெளிவான விலை, அதில் 3 மணி நேரம் அடங்கும். கூடுதல் நேரம் முன்கூட்டியே ஒப்புக்கொள்ளப்படும்.",
 
     "home.press.label": "சிறப்பிடம் பெற்றவை",
     "home.press.title.before": "உலகம் முழுவதும்",
@@ -524,7 +539,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "services.pricing.from": "தொடக்கம்",
     "services.pricing.unit": "ஒரு நிகழ்வுக்கு",
     "services.pricing.note":
-      "மணி அடிப்படையில் அல்ல, நிகழ்வு அடிப்படையில் விலை. வெளியூர் நிகழ்வுகளுக்கு பயணம் மற்றும் தங்கும் கட்டணம் வெளிப்படையாக தனியாகக் கூறப்படும். தேதி கிடைக்கும் தன்மையின் அடிப்படையில் முன்பதிவுகள் உறுதி.",
+      "நிகழ்வு அடிப்படையில் விலை; அதில் 3 மணி நேரம் அடங்கும். கூடுதல் நேரம், வெளியூர் நிகழ்வுகளுக்கான பயணம் மற்றும் தங்கும் கட்டணம் வெளிப்படையாக தனியாகக் கூறப்படும். தேதி கிடைக்கும் தன்மையின் அடிப்படையில் முன்பதிவுகள் உறுதி.",
     "services.delivery.label": "டெலிவரி",
     "services.delivery.title": "விரைவு, பகிர தயார்.",
     "services.delivery.body":
@@ -541,7 +556,7 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "services.coverage.label": "சேவை வழங்கப்படும் இடம்",
     "services.coverage.title": "இந்தியா முழுவதும் கிடைக்கும்.",
     "services.coverage.body":
-      "நாடு முழுவதிலுமிருந்து முன்பதிவுகளை ஏற்றுக்கொள்கிறேன். மணி அடிப்படையில் அல்ல, நிகழ்வு அடிப்படையில் விலை. பயணம் மற்றும் தங்கும் கட்டணம் நிகழ்வுக் கட்டணத்திலிருந்து தனியாக வழங்கப்படும்.",
+      "நாடு முழுவதிலுமிருந்து முன்பதிவுகளை ஏற்றுக்கொள்கிறேன். பயணம் மற்றும் தங்கும் கட்டணம் நிகழ்வுக் கட்டணத்திலிருந்து தனியாக வழங்கப்படும்.",
     "services.coverage.cta": "தேதி கிடைப்பதை சரிபார்க்க",
 
     "contact.label": "தொடர்பு",
@@ -570,6 +585,17 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.phone": "வாட்ஸ்அப் எண்",
     "contact.form.email": "மின்னஞ்சல் (விருப்பத்தேர்வு)",
     "contact.form.date": "நிகழ்வு தேதி",
+    "contact.form.date.unsure": "என் தேதி இன்னும் முடிவாகவில்லை",
+    "contact.form.date.missing":
+      "தேதியைத் தேர்ந்தெடுக்கவும், அல்லது “என் தேதி இன்னும் முடிவாகவில்லை” என்பதைத் தேர்வு செய்யவும்.",
+    "contact.form.date.invalid":
+      "நாளை அல்லது அதற்குப் பிறகான ஒரு தேதியைத் தேர்ந்தெடுக்கவும். அதே நாள் முன்பதிவு இயலாது.",
+    "contact.form.date.far":
+      "அடுத்த மூன்று ஆண்டுகளுக்குள் ஒரு தேதியைத் தேர்ந்தெடுக்கவும், அல்லது “என் தேதி இன்னும் முடிவாகவில்லை” என்பதைத் தேர்வு செய்யவும்.",
+    "contact.form.date.nextDay":
+      "அது நாளை. நிகழ்வு இப்போதிலிருந்து குறைந்தது {hours} மணி நேரம் கழித்துத் தொடங்கினால், வழக்கமான கட்டணத்தின் இரு மடங்கில் அடுத்த நாள் முன்பதிவு செய்யலாம். விரைவான பதிலுக்கு {phone} என்ற எண்ணில் அழைக்கவும் அல்லது வாட்ஸ்அப் செய்யவும்.",
+    "contact.form.date.short":
+      "அது இன்னும் {days} நாட்களில். 12 மணி நேரத்திற்குள் பதிலளிக்கிறேன்; கட்டண விவரத்தை {by}-க்குள் உறுதிசெய்ய வேண்டும்.",
     "contact.form.city": "நகரம்",
     "contact.form.eventType": "நிகழ்வு வகை",
     "contact.form.budget": "பட்ஜெட் (₹ INR)",
@@ -600,6 +626,10 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "contact.form.sentNote":
       "கேள்வி பெறப்பட்டது. உங்கள் மின்னஞ்சலைப் பாருங்கள்: உங்கள் நிகழ்வு விவரங்களுக்கான சிறிய படிவம் ஒன்றை அனுப்பியுள்ளேன். 12 மணி நேரத்திற்குள் நானே பதிலளிக்கிறேன்.",
     "contact.form.sentNoteNoEmail": "கேள்வி பெறப்பட்டது. 12 மணி நேரத்திற்குள் நானே பதிலளிக்கிறேன்.",
+    "contact.form.sentNote.short":
+      "கேள்வி பெறப்பட்டது. உங்கள் தேதி நெருங்கியிருப்பதால், 12 மணி நேரத்திற்குள் பதிலளிக்கிறேன். உங்கள் நிகழ்வு விவரங்களுக்கான சிறிய படிவத்தை உங்கள் மின்னஞ்சலில் பாருங்கள்.",
+    "contact.form.sentNote.nextDay":
+      "கேள்வி பெறப்பட்டது. உங்கள் நிகழ்வு நாளை என்பதால், இப்போதே {phone} என்ற எண்ணில் அழைக்கவும் அல்லது வாட்ஸ்அப் செய்யவும்; இன்றே உறுதிசெய்யலாம்.",
     "contact.form.limitNote":
       "இந்த சாதனத்திலிருந்து ஐந்து கேள்விகளை ஏற்கனவே அனுப்பிவிட்டீர்கள். தொடர்புக்கு ganeshpartheeban@gmail.com என்ற முகவரிக்கு நேரடியாக மின்னஞ்சல் அனுப்பவும்.",
     "contact.form.errorNote":
@@ -679,7 +709,8 @@ export const TRANSLATIONS: Record<Locale, Dict> = {
     "svc.from": "தொடக்கம்",
     "svc.perEvent": "ஒரு நிகழ்வுக்கு",
     "svc.comingSoon.note": "இது தொடங்கும்போது அறிய, சேவைகள் பக்கத்தில் உங்கள் மின்னஞ்சலைப் பகிருங்கள்.",
-    "svc.pricing.note": "கட்டணம் நிகழ்வு அடிப்படையிலானது, மணிநேர அடிப்படையில் அல்ல (₹15,000 முதல்). பயணம் மற்றும் தங்குமிடச் செலவுகள் தனியாக வழங்கப்படும். டிஜிட்டல் டெலிவரி மட்டும்.",
+    "svc.pricing.note":
+      "கட்டணம் நிகழ்வு அடிப்படையிலானது (₹15,000 முதல், அதில் 3 மணி நேரம் அடங்கும்). கூடுதல் நேரம், பயணம் மற்றும் தங்குமிடச் செலவுகள் தனியாக வழங்கப்படும். டிஜிட்டல் டெலிவரி மட்டும்.",
     "svc.enquireAbout": "இதைப் பற்றி விசாரிக்க",
     "svc.whatYouGet": "உங்களுக்குக் கிடைப்பவை",
     "svc.idealFor": "இவர்களுக்கு ஏற்றது",

@@ -40,7 +40,7 @@ const pressSrc = await readFile(path.join(ROOT, "src/lib/press.ts"), "utf8");
 const press = [...pressSrc.matchAll(/^\s+name: "([^"]+)"/gm)].map((m) => m[1]).slice(0, 10);
 
 const services = [
-  ["01", "Candid Wedding Photography", "Full-day coverage of the wedding and the events around it, from ceremony to celebration.", "Haldi, church and home ceremonies, the celebration that follows"],
+  ["01", "Candid Wedding Photography", "Candid coverage of the wedding and the events around it, for the hours you book.", "Haldi, church and home ceremonies, the celebration that follows"],
   ["02", "Reception Photography", "Natural coverage of interactions and emotion at receptions and after-parties.", "Stage and guests, family portraits, speeches and toasts"],
   ["03", "Engagement & Pre-Wedding", "Quiet storytelling for intimate ceremonies and pre-wedding gatherings.", "Roka, sagai, engagement, couple portraits, decor and details"],
   ["04", "Family & Cultural Events", "Traditional functions, milestone celebrations and special gatherings.", "Sashtiabdapoorthi, Diwali and festival gatherings, multi-generational portraits"],
@@ -200,7 +200,7 @@ ${story("Wedding &middot; Bengaluru &middot; April 2024", "Bhavana weds <em>Jaya
   <div class="steps">
     <div class="step"><span class="n">1</span><h3>Message me on WhatsApp</h3><p>Most bookings begin here, or by email. Tell me the occasion, the city and the date.</p></div>
     <div class="step"><span class="n">2</span><h3>Date availability</h3><p>Tell me the date and I will check it. Bookings are confirmed by date availability.</p></div>
-    <div class="step"><span class="n">3</span><h3>Event-based pricing</h3><p>Priced by the event, never by the hour. Travel and stay are quoted separately.</p></div>
+    <div class="step"><span class="n">3</span><h3>Event-based pricing</h3><p>One price per event, with up to 3 hours of coverage included. Extra hours, travel and stay are quoted upfront.</p></div>
     <div class="step"><span class="n">4</span><h3>Digital delivery</h3><p>Galleries land quickly, with social-ready exports for Instagram and WhatsApp. All deliverables are digital; no printed albums.</p></div>
   </div>
   <div class="price"><span class="lab">Event coverage from</span><b>&#8377;15,000</b><span>per event &middot; available across India</span></div>
@@ -232,7 +232,7 @@ ${story("Wedding &middot; Bengaluru &middot; April 2024", "Bhavana weds <em>Jaya
 
 await writeFile(path.join(TMP, "brochure.html"), html);
 const url = "file://" + path.join(TMP, "brochure.html");
-const base = ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--virtual-time-budget=8000", "--allow-file-access-from-files", `--user-data-dir=${path.join(TMP, "profile")}`];
+const base = ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-features=MacAppCodeSignClone", "--hide-scrollbars", "--virtual-time-budget=8000", "--allow-file-access-from-files", `--user-data-dir=${path.join(TMP, "profile")}`];
 execFileSync(CHROME, [...base, "--no-pdf-header-footer", `--print-to-pdf=${OUT_PDF}`, url], { stdio: "ignore" });
 for (let i = 1; i <= 8; i++) {
   execFileSync(CHROME, [...base, "--window-size=794,560", "--force-device-scale-factor=2", `--screenshot=${path.join(PREVIEW, `page-${i}.png`)}`, `${url}#${i}`], { stdio: "ignore" });

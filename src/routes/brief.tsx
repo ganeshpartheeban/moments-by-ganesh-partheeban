@@ -29,6 +29,20 @@ import {
   type FieldKey,
   type Prefill,
 } from "@/lib/brief";
+import {
+  type Asks,
+  MIN_NOTICE_HOURS,
+  OWNER_PHONE,
+  OWNER_TEL,
+  addDays,
+  askedAt,
+  askedEarlier,
+  bookingWindow,
+  cleanAsks,
+  hoursLabel,
+  niceDay,
+  withAsk,
+} from "@/lib/booking";
 import { markEngaged } from "@/lib/engagement";
 import { FORM_ENDPOINT, FORM_TOKEN } from "@/lib/form-config";
 import { translate, useI18n, type Locale } from "@/lib/i18n";
@@ -94,6 +108,7 @@ function Chips({
   value,
   onChange,
   error,
+  show = (o: string) => o,
 }: {
   k: FieldKey;
   label: string;
@@ -101,6 +116,7 @@ function Chips({
   value: string;
   onChange: (v: string) => void;
   error?: string;
+  show?: (o: string) => string;
 }) {
   return (
     <div className="mt-6">
@@ -127,13 +143,43 @@ function Chips({
                 onChange={() => onChange(o)}
                 className="sr-only"
               />
-              {o}
+              {show(o)}
             </label>
           );
         })}
       </div>
       <Err k={k} msg={error} />
     </div>
+  );
+}
+
+/**
+ * Under the date: what a close date means for the booking. Always on the page (empty when
+ * there's nothing to say), so a screen reader announces the note when the date changes.
+ */
+function DateNote({ date, from }: { date: string; from: Date | null }) {
+  const now = new Date();
+  const w = bookingWindow(date, now, from);
+  const text =
+    w.kind === "next-day"
+      ? `Tomorrow: a next-day booking, at twice the usual price, if the start is at least ${MIN_NOTICE_HOURS} hours ${from && askedEarlier(from, now) ? "after you got in touch" : "from now"}.`
+      : w.kind === "tomorrow"
+        ? `Tomorrow. You got in touch on ${niceDay(w.askedDay)}, so it's the usual price, and the quote will need confirming today.`
+        : w.kind === "maybe-next-day"
+          ? `Tomorrow. Please also call or WhatsApp me on ${OWNER_PHONE} so we can confirm today. If you first asked me about this date today, it's a next-day booking, at twice the usual price, and the start needs to be at least ${MIN_NOTICE_HOURS} hours after you got in touch.`
+          : w.kind === "short"
+            ? `That's in ${w.days} days, so the quote will need confirming by ${niceDay(w.confirmBy)}.`
+            : "";
+  const close = w.kind === "next-day" || w.kind === "tomorrow" || w.kind === "maybe-next-day";
+  return (
+    <p
+      className={
+        text ? `mt-1.5 text-xs ${close ? "text-foreground" : "text-muted-foreground"}` : "sr-only"
+      }
+      aria-live="polite"
+    >
+      {text}
+    </p>
   );
 }
 
@@ -164,7 +210,17 @@ function BriefPage() {
   const [tried, setTried] = useState(false);
   const [cleared, setCleared] = useState("");
   const [status, setStatus] = useState<Status>("idle");
-  const [sent, setSent] = useState({ title: "", email: "", thread: false });
+  const [sent, setSent] = useState({
+    title: "",
+    email: "",
+    thread: false,
+    /**
+     * The event is tomorrow: booked the day before ("next-day", twice the price) or asked for
+     * earlier ("tomorrow"); or under a week away ("short", confirm by `by`).
+     */
+    soon: "" as "" | "next-day" | "tomorrow" | "maybe-next-day" | "short",
+    by: "",
+  });
   const [mailto, setMailto] = useState("");
   /** The client's link: ties this brief to their enquiry. */
   const [link, setLink] = useState<{ e: string; k: string; s: string } | null>(null);
@@ -175,6 +231,12 @@ function BriefPage() {
   const base = useRef<BriefForm>(EMPTY_BRIEF);
   /** A date from the enquiry that couldn't be used ("next January"), shown under the date. */
   const [dateHint, setDateHint] = useState("");
+  /**
+   * When they first asked for each date, from the link check (or, if it can't answer, what this
+   * device kept from the last one that did): the next-day price and the 16 hours count from then.
+   * null: not known.
+   */
+  const [asks, setAsks] = useState<Asks | null>(null);
   const honeypot = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -188,6 +250,9 @@ function BriefPage() {
     const draft = loadDraft(l.e);
 
     let settled = false;
+    let gone = false;
+    /** The check found their enquiry and answered for it. */
+    const isLive = (d?: Prefill) => !!(d?.ok && d.found !== false && (d.name || d.email));
     /**
      * Show the form: what the link knows now, with the client's own changes from earlier on
      * this device on top. Without a fresh answer, what the link knew last time stands in.
@@ -195,7 +260,7 @@ function BriefPage() {
     const open = (d?: Prefill) => {
       if (settled) return;
       settled = true;
-      const live = !!(d?.ok && d.found !== false && (d.name || d.email));
+      const live = isLive(d);
       let b: BriefForm = EMPTY_BRIEF;
       let hint = "";
       if (live && d) {
@@ -221,6 +286,9 @@ function BriefPage() {
           : "",
       );
       setDateHint(hint);
+      const fresh = live ? cleanAsks(d?.asks) : null;
+      const kept = draft?.asks ?? null;
+      setAsks(fresh ? { list: fresh, live: true } : kept ? { list: kept, live: false } : null);
       setFromEnquiry(JSON.stringify(b) !== JSON.stringify(EMPTY_BRIEF));
       setThreaded(!!(live && d?.threaded));
       setRestored(r.own);
@@ -237,29 +305,50 @@ function BriefPage() {
     fetch(`${FORM_ENDPOINT}?action=prefill&e=${l.e}&k=${l.k}${l.s ? `&s=${l.s}` : ""}`)
       .then((r) => r.json() as Promise<Prefill>)
       .then((d) => {
+        if (gone) return;
         // Only a link the script calls bad keeps the form closed; any other trouble opens it.
         if (d?.bad && !d.ok) {
           if (!settled) {
             settled = true;
             setGate("blocked");
           }
-        } else open(d);
+        } else if (!settled) open(d);
+        else if (isLive(d)) {
+          // The form opened without waiting: their answers stay, but the dates now count right.
+          const late = cleanAsks(d.asks);
+          if (late) setAsks({ list: late, live: true });
+        }
       })
       .catch(() => open())
       .finally(() => window.clearTimeout(timer));
     return () => {
       settled = true;
+      gone = true;
       window.clearTimeout(timer);
+    };
+  }, []);
+
+  // A page left open past midnight in India: "today" moves on when the tab is back in view.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") setToday(todayIso());
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, []);
 
   // Every change is kept on this device, so a refresh or a closed tab loses nothing.
   useEffect(() => {
-    if (ready && link) saveDraft(link.e, f, base.current);
-  }, [f, ready, link]);
+    if (ready && link) saveDraft(link.e, f, base.current, asks ? asks.list : null);
+  }, [f, ready, link, asks]);
 
   const p = profileFor(f.event);
-  const errors = validateBrief(f, today || todayIso());
+  const from = askedAt(f.date, asks);
+  const errors = validateBrief(f, today || todayIso(), new Date(), from);
   const shown = (k: FieldKey) => (tried || touched[k] ? errors[k] : undefined);
   const errorCount = FIELD_ORDER.filter((k) => errors[k]).length;
   const touch = (k: FieldKey) => setTouched((s) => (s[k] ? s : { ...s, [k]: true }));
@@ -288,7 +377,7 @@ function BriefPage() {
     const before = profileFor(f.event);
     const lost = [
       f.setting && !next.setting ? f.setting : "",
-      f.hours && !next.hours ? `${f.hours} hours` : "",
+      f.hours && !next.hours ? hoursLabel(f.hours) : "",
       f.guests && !next.guests ? f.guests : "",
       f.focus && !next.focus ? f.focus : "",
       ...before.addons
@@ -323,7 +412,13 @@ function BriefPage() {
     e.preventDefault();
     if (status === "sending") return;
     setTried(true);
-    const first = FIELD_ORDER.find((k) => errors[k]);
+    // The page may have been open for hours: check the date against today as it is now.
+    const now = new Date();
+    const today0 = todayIso();
+    if (today0 !== today) setToday(today0);
+    const from0 = askedAt(f.date, asks, now);
+    const errs = validateBrief(f, today0, now, from0);
+    const first = FIELD_ORDER.find((k) => errs[k]);
     if (first) {
       focusField(first);
       return;
@@ -356,12 +451,27 @@ function BriefPage() {
     // The quote joins my first reply's thread only at the address that thread went to.
     const sameAddress =
       payload.email.trim().toLowerCase() === base.current.email.trim().toLowerCase();
-    setSent({ title: about, email: payload.email, thread: threaded && sameAddress });
+    const w = bookingWindow(f.date, now, from0);
+    setSent({
+      title: about,
+      email: payload.email,
+      thread: threaded && sameAddress,
+      soon:
+        w.kind === "next-day" ||
+        w.kind === "tomorrow" ||
+        w.kind === "maybe-next-day" ||
+        w.kind === "short"
+          ? w.kind
+          : "",
+      by: w.kind === "short" ? w.confirmBy : "",
+    });
     setStatus("sending");
     try {
       await fetch(FORM_ENDPOINT, { method: "POST", body: data, mode: "no-cors" });
       track("form_submit", { form: "brief", event_type: f.event, addons: f.addons.join("|") });
       markEngaged();
+      // This brief is now an ask for its date in the script too, so a later visit knows it.
+      if (asks && from0) setAsks(withAsk(asks, f.date, from0));
       // Keep who they are for a next brief; the event answers go. What the link filled in
       // moves along too, so the cleared answers don't count as theirs on the next visit.
       base.current = keepAfterSend(base.current);
@@ -448,6 +558,31 @@ function BriefPage() {
           {sent.thread ? ", in the same email thread as my first reply" : ""}. If anything changes,
           just reply to that email.
         </p>
+        {sent.soon === "next-day" && (
+          <p className="mt-4 max-w-xl text-foreground md:text-lg">
+            Your event is tomorrow, so please also call or WhatsApp me now on{" "}
+            <a href={`tel:${OWNER_TEL}`} className="border-b border-foreground hover:text-accent">
+              {OWNER_PHONE}
+            </a>{" "}
+            and we can confirm today. Next-day bookings are charged at twice the usual price.
+          </p>
+        )}
+        {(sent.soon === "tomorrow" || sent.soon === "maybe-next-day") && (
+          <p className="mt-4 max-w-xl text-foreground md:text-lg">
+            Your event is tomorrow, so please also call or WhatsApp me now on{" "}
+            <a href={`tel:${OWNER_TEL}`} className="border-b border-foreground hover:text-accent">
+              {OWNER_PHONE}
+            </a>{" "}
+            and we can confirm today.
+            {sent.soon === "maybe-next-day" &&
+              " If you first asked me about this date today, it's a next-day booking, at twice the usual price."}
+          </p>
+        )}
+        {sent.soon === "short" && sent.by && (
+          <p className="mt-4 max-w-xl text-foreground md:text-lg">
+            As your event is close, the quote will need confirming by {niceDay(sent.by)}.
+          </p>
+        )}
         <div className="mt-10 flex flex-wrap items-center gap-8">
           <Link
             to="/terms"
@@ -543,7 +678,11 @@ function BriefPage() {
                   <label htmlFor="date" className={lbl}>
                     Date
                   </label>
-                  <input {...field("date")} type="date" min={today || undefined} />
+                  <input
+                    {...field("date")}
+                    type="date"
+                    min={today ? addDays(today, 1) : undefined}
+                  />
                   {shown("date") ? (
                     <Err k="date" msg={shown("date")} />
                   ) : dateHint && !f.date ? (
@@ -551,6 +690,7 @@ function BriefPage() {
                       Your enquiry said “{dateHint}”. Pick the exact date here.
                     </p>
                   ) : null}
+                  <DateNote date={shown("date") ? "" : f.date} from={from} />
                 </div>
                 <div>
                   <label htmlFor="startTime" className={lbl}>
@@ -672,11 +812,12 @@ function BriefPage() {
                   </p>
                   <Chips
                     k="hours"
-                    label="Hours of coverage"
+                    label="Hours of coverage · the base includes 3, extra hours are charged"
                     options={p.hours}
                     value={f.hours}
                     onChange={(v) => (update("hours", v), touch("hours"))}
                     error={shown("hours")}
+                    show={hoursLabel}
                   />
                   <Chips
                     k="guests"

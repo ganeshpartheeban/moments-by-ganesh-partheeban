@@ -1,3 +1,15 @@
+import {
+  type Ask,
+  BASE_HOURS,
+  MIN_NOTICE_HOURS,
+  OWNER_PHONE,
+  askedEarlier,
+  cleanAsks,
+  hoursLabel,
+  hoursUntil,
+  istDate,
+} from "./booking";
+
 /**
  * The shoot brief (/brief): per-event options, the form's shape, validation,
  * the on-device draft and the payload posted to the Apps Script. No React and
@@ -18,16 +30,10 @@ export const EVENTS = [
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 
-export type AddonKey = "groups" | "portraits" | "second" | "extraHours" | "outstation" | "other";
+// Extra hours are not an add-on: the hours question asks for them (the base covers 3).
+export type AddonKey = "groups" | "portraits" | "second" | "outstation" | "other";
 export type Addon = { key: AddonKey; label: string; note: string };
-const ADDON_KEYS: AddonKey[] = [
-  "groups",
-  "portraits",
-  "second",
-  "extraHours",
-  "outstation",
-  "other",
-];
+const ADDON_KEYS: AddonKey[] = ["groups", "portraits", "second", "outstation", "other"];
 
 /** Everything beyond the base package. Each one changes the price. */
 const ADDON_BASE: Record<AddonKey, Omit<Addon, "key">> = {
@@ -37,7 +43,6 @@ const ADDON_BASE: Record<AddonKey, Omit<Addon, "key">> = {
   },
   portraits: { label: "Directed couple portraits", note: "A short, guided session on the day." },
   second: { label: "Second photographer", note: "A second person with me." },
-  extraHours: { label: "Extra hours", note: "Beyond the package hours." },
   outstation: { label: "Outstation travel", note: "Outside Chennai: travel and stay at cost." },
   other: { label: "Something else", note: "Describe it below." },
 };
@@ -67,7 +72,7 @@ const pick = (
 const GUESTS = ["Under 50", "50 to 150", "150 to 300", "300+"];
 const BASE: Profile = {
   settings: ["Home", "Hall", "Temple", "Outdoor", "Other"],
-  hours: ["2", "3", "4", "6", "8", "Full day"],
+  hours: ["3", "4", "5", "6", "8"],
   guestsLabel: "Guests",
   guestsAsk: "Roughly how many guests?",
   guests: GUESTS,
@@ -77,14 +82,14 @@ const BASE: Profile = {
   addons: pick(ADDON_KEYS),
   mustHint: "The moment you'd hate to miss\nA photo with the grandparents",
   startLabel: "Coverage starts at",
-  base: "candid coverage by me, alone, for the hours you pick below.",
+  base: "candid coverage by me, alone, for up to 3 hours. Each extra hour is charged.",
 };
 
 export const PROFILES: Record<EventName, Profile> = {
   Mehendi: {
     ...BASE,
     settings: ["Home", "Hall", "Outdoor", "Other"],
-    hours: ["2", "3", "4", "6"],
+    hours: ["3", "4", "5", "6"],
     focus: ["The bride and her mehendi", "Family and friends too", "Everyone and everything"],
     addons: pick(ADDON_KEYS, {
       portraits: {
@@ -97,22 +102,22 @@ export const PROFILES: Record<EventName, Profile> = {
   Haldi: {
     ...BASE,
     settings: ["Home", "Hall", "Outdoor", "Other"],
-    hours: ["2", "3", "4"],
+    hours: ["3", "4", "5"],
     focus: ["The haldi ritual", "Family and friends too", "Everyone and everything"],
-    addons: pick(["groups", "second", "extraHours", "outstation", "other"]),
+    addons: pick(["groups", "second", "outstation", "other"]),
     mustHint: "The first touch of turmeric\nCousins joining in",
   },
   Sangeet: {
     ...BASE,
     settings: ["Home", "Hall", "Outdoor", "Other"],
-    hours: ["3", "4", "6", "8"],
+    hours: ["3", "4", "5", "6", "8"],
     focus: ["The performances", "Performances and the guests", "Everyone and everything"],
-    addons: pick(["groups", "second", "extraHours", "outstation", "other"]),
+    addons: pick(["groups", "second", "outstation", "other"]),
     mustHint: "The couple's dance\nThe family performance",
   },
   Engagement: {
     ...BASE,
-    hours: ["2", "3", "4", "6"],
+    hours: ["3", "4", "5", "6"],
     focus: [
       "The couple and the ring exchange",
       "Family and friends too",
@@ -123,14 +128,14 @@ export const PROFILES: Record<EventName, Profile> = {
   Wedding: {
     ...BASE,
     settings: ["Hall", "Temple", "Home", "Outdoor", "Other"],
-    hours: ["4", "6", "8", "Full day"],
+    hours: ["3", "4", "5", "6", "8"],
     focus: ["The couple and the rituals", "Family and friends too", "Everyone and everything"],
     mustHint: "Kanyadaanam\nThe thali moment\nThe grandparents' blessings",
   },
   Reception: {
     ...BASE,
     settings: ["Hall", "Outdoor", "Home", "Other"],
-    hours: ["3", "4", "6"],
+    hours: ["3", "4", "5", "6"],
     focus: ["The couple on stage", "The couple and the guests", "Everyone and everything"],
     addons: pick(ADDON_KEYS, {
       groups: {
@@ -142,19 +147,19 @@ export const PROFILES: Record<EventName, Profile> = {
   },
   "Family function": {
     ...BASE,
-    hours: ["2", "3", "4", "6"],
+    hours: ["3", "4", "5", "6"],
     focus: ["The ritual or the main moment", "Everyone and everything"],
-    addons: pick(["groups", "second", "extraHours", "outstation", "other"]),
+    addons: pick(["groups", "second", "outstation", "other"]),
     mustHint: "The ritual itself\nThe whole family together",
   },
   "Concert / show": {
     ...BASE,
     settings: ["Auditorium", "Club or bar", "Outdoor", "Other"],
-    hours: ["2", "3", "4", "6", "Full day"],
+    hours: ["3", "4", "5", "6", "8"],
     guestsLabel: "Audience",
     guestsAsk: "Roughly how big is the audience?",
     focus: ["The performers on stage", "Stage, crowd and backstage"],
-    addons: pick(["groups", "second", "extraHours", "outstation", "other"], {
+    addons: pick(["groups", "second", "outstation", "other"], {
       groups: { label: "Band or cast group photos", note: "Posed, before or after the show." },
     }),
     mustHint: "The headliner's entry\nThe encore",
@@ -162,17 +167,17 @@ export const PROFILES: Record<EventName, Profile> = {
   Portraits: {
     ...BASE,
     settings: ["Outdoor", "Home", "Other"],
-    hours: ["1", "2", "3"],
+    hours: ["3", "4"],
     guestsLabel: "People in the photos",
     guestsAsk: "How many people will be in the photos?",
     guests: ["1", "2", "3 to 5", "6+"],
     focusLabel: "Style",
     focusAsk: "Pick a style.",
     focus: ["Natural and candid", "Directed and posed", "A mix of both"],
-    addons: pick(["extraHours", "outstation", "other"]),
+    addons: pick(["outstation", "other"]),
     mustHint: "A few frames by the window\nOne with the dog",
     startLabel: "Session starts at",
-    base: "a portrait session with me, alone, for the hours you pick below.",
+    base: "a portrait session with me, alone, for up to 3 hours. Each extra hour is charged.",
   },
   Other: BASE,
 };
@@ -295,11 +300,8 @@ export function mapsOk(v: string): boolean {
   return google.test(h.replace(/^www\./, "")) && u.pathname.startsWith("/maps");
 }
 
-/** Local calendar day as YYYY-MM-DD. */
-export function todayIso(d = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
+/** Today in India as YYYY-MM-DD: bookings follow India time wherever the client is. */
+export const todayIso = (d: Date = new Date()): string => istDate(d);
 
 /** Field order on the page: the first error in this order gets the focus. */
 export const FIELD_ORDER: FieldKey[] = [
@@ -328,7 +330,17 @@ export const FIELD_ORDER: FieldKey[] = [
 export type Errors = Partial<Record<FieldKey, string>>;
 
 /** Every problem with the form, as one short, polite sentence per field. */
-export function validateBrief(f: BriefForm, today: string): Errors {
+/**
+ * `from` is when the client first asked for this date (`askedAt`): the 16 hours count from it,
+ * as in the script. It defaults to `now`. `null` (not known) doesn't block a start time: the
+ * note under the date asks them to call, and the script flags a start that's too soon.
+ */
+export function validateBrief(
+  f: BriefForm,
+  today: string,
+  now: Date = new Date(),
+  from: Date | null = now,
+): Errors {
   const e: Errors = {};
   const p = profileFor(f.event);
   const blank = (v: string) => !v.trim();
@@ -342,7 +354,15 @@ export function validateBrief(f: BriefForm, today: string): Errors {
     e.phone = "Enter a 10-digit mobile number, or include the country code.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) e.date = "Pick the date.";
   else if (f.date < today) e.date = "That date has already passed.";
+  else if (f.date === today) e.date = "Same-day bookings aren't possible. Pick tomorrow or later.";
   if (!/^\d{2}:\d{2}/.test(f.startTime)) e.startTime = "When should I start?";
+  else if (
+    from &&
+    !e.date &&
+    /^\d{4}-\d{2}-\d{2}$/.test(f.date) &&
+    hoursUntil(f.date, f.startTime, from) < MIN_NOTICE_HOURS
+  )
+    e.startTime = `That's less than ${MIN_NOTICE_HOURS} hours ${askedEarlier(from, now) ? "after you got in touch" : "from now"}. For something this soon, call or WhatsApp me on ${OWNER_PHONE}.`;
   if (f.venue.trim().length < 3) e.venue = "The venue's name and area, please.";
   if (!mapsOk(f.mapsUrl)) e.mapsUrl = "Paste a Google Maps link, or leave this empty.";
   if (blank(f.city)) e.city = "Which city?";
@@ -437,6 +457,8 @@ export type Prefill = {
   city?: string;
   budget?: string;
   notes?: string;
+  /** When they first asked for each date, for the next-day price and the 16-hour rule. */
+  asks?: Ask[];
 };
 
 /** The contact form's event types, as brief events. */
@@ -460,10 +482,32 @@ export function eventFromText(v: string): { event: EventName | ""; other: string
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS =
+  "(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)";
+const WEEKDAY_FIRST = new RegExp(`^${WEEKDAYS}\\.?,? (.+)$`);
+const WEEKDAY_LAST = new RegExp(`^(.+?),? \\(?${WEEKDAYS}\\)?\\.?$`);
 
-/** A typed date ("18 Oct 2027", "October 18, 2027", "18/10/2027", "2027-10-18") as YYYY-MM-DD, or "". */
+/**
+ * A typed date ("18 Oct 2027", "October 18, 2027", "18/10/2027", "2027-10-18", "Mon 18 Oct 2027",
+ * "18th Oct 2027 (Monday)") as YYYY-MM-DD, or "". A weekday that doesn't fit the date makes it
+ * unreadable. apps-script/Code.gs reads dates the same way.
+ */
 export function parseLooseDate(v: string): string {
-  const t = v.trim().toLowerCase().replace(/\s+/g, " ");
+  let t = v.trim().toLowerCase().replace(/\s+/g, " ");
+  let wd = "";
+  let x: RegExpExecArray | null;
+  if ((x = WEEKDAY_FIRST.exec(t))) [wd, t] = [x[1], x[2]];
+  else if ((x = WEEKDAY_LAST.exec(t))) [t, wd] = [x[1], x[2]];
+  const iso = parseDateOnly(t);
+  if (!iso || !wd) return iso;
+  const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][
+    new Date(`${iso}T00:00:00Z`).getUTCDay()
+  ];
+  return day === wd.slice(0, 3) ? iso : "";
+}
+
+/** The date part of `parseLooseDate`: lower-case text with no weekday. */
+function parseDateOnly(t: string): string {
   let y = 0,
     m = 0,
     d = 0,
@@ -481,12 +525,16 @@ export function parseLooseDate(v: string): string {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-/** Hours from the link, in the brief's own spelling ("3", "Full day"). */
-function hoursFrom(v: string): string {
+/**
+ * Hours in the brief's own spelling: the base covers 3, so "1" and "2" read as "3", and a
+ * "Full day" (from older links and drafts) reads as "8".
+ */
+export function hoursFrom(v: string): string {
   const t = v.trim().toLowerCase();
-  if (/^full( |-)?day$/.test(t)) return "Full day";
+  if (/^full( |-)?day$/.test(t)) return "8";
   const n = /^(\d{1,2})(?: ?(?:hours?|hrs?|h))?$/.exec(t);
-  return n ? String(Number(n[1])) : "";
+  if (!n) return "";
+  return String(Math.max(BASE_HOURS, Number(n[1])));
 }
 
 /**
@@ -522,7 +570,8 @@ export function mergePrefill(
   const typed = val(d.date, 60).replace(/[\r\n]+/g, " ");
   if (!next.date && typed) {
     const iso = parseLooseDate(typed);
-    if (iso && iso >= today) next = { ...next, date: iso };
+    // Today can't be booked, so it stays a hint like any date that can't be used.
+    if (iso && iso > today) next = { ...next, date: iso };
     else dateHint = typed;
   }
 
@@ -548,6 +597,8 @@ export function cleanDraft(raw: unknown): Partial<BriefForm> {
   if (!raw || typeof raw !== "object") return {};
   const o = raw as Record<string, unknown>;
   const out: Partial<BriefForm> = {};
+  // Before the hours chips showed extra hours, "Extra hours" was an add-on: one more hour.
+  const extraHour = Array.isArray(o.addons) && o.addons.includes("extraHours");
   for (const k of Object.keys(EMPTY_BRIEF) as FieldKey[]) {
     const v = o[k];
     if (k === "addons") {
@@ -559,6 +610,10 @@ export function cleanDraft(raw: unknown): Partial<BriefForm> {
       (out as Record<string, unknown>)[k] = typeof v === "string" ? v.slice(0, 2000) : v;
     }
   }
+  // Drafts from before the base covered 3 hours ("2", "Full day") move to today's choices.
+  if (out.hours) out.hours = hoursFrom(out.hours);
+  // The old "Extra hours" add-on counted only when no extra hour was picked, as one hour.
+  if (extraHour && out.hours === String(BASE_HOURS)) out.hours = String(BASE_HOURS + 1);
   return out;
 }
 
@@ -568,17 +623,23 @@ export function cleanDraft(raw: unknown): Partial<BriefForm> {
  * the rest is filled in afresh on each visit, so the owner's later corrections show up.
  * `old` marks a draft from before drafts were kept per link.
  */
-export type Draft = { form: Partial<BriefForm>; base: Partial<BriefForm>; old?: boolean };
+export type Draft = {
+  form: Partial<BriefForm>;
+  base: Partial<BriefForm>;
+  /** When they first asked for each date, from the last check that answered; null if none did. */
+  asks: Ask[] | null;
+  old?: boolean;
+};
 
 export function loadDraft(e: string): Draft | null {
   try {
     const t = localStorage.getItem(draftKey(e));
     if (t) {
-      const o = JSON.parse(t) as { form?: unknown; base?: unknown } | null;
-      return { form: cleanDraft(o?.form), base: cleanDraft(o?.base) };
+      const o = JSON.parse(t) as { form?: unknown; base?: unknown; asks?: unknown } | null;
+      return { form: cleanDraft(o?.form), base: cleanDraft(o?.base), asks: cleanAsks(o?.asks) };
     }
     const old = localStorage.getItem(OLD_DRAFT_KEY);
-    return old ? { form: cleanDraft(JSON.parse(old)), base: {}, old: true } : null;
+    return old ? { form: cleanDraft(JSON.parse(old)), base: {}, asks: null, old: true } : null;
   } catch {
     return null;
   }
@@ -618,7 +679,7 @@ export function applyDraft(
     for (const k of Object.keys(offers) as (keyof typeof offers)[]) {
       const v = saved[k];
       if (mine.includes(k) && v && !offers[k].includes(v)) {
-        lost.push(k === "hours" ? `${v} hours` : v);
+        lost.push(k === "hours" ? hoursLabel(v) : v);
         form = { ...form, [k]: base[k] };
       }
     }
@@ -637,9 +698,9 @@ export function applyDraft(
   return { form, own, lost };
 }
 
-export function saveDraft(e: string, form: BriefForm, base: BriefForm) {
+export function saveDraft(e: string, form: BriefForm, base: BriefForm, asks: Ask[] | null) {
   try {
-    localStorage.setItem(draftKey(e), JSON.stringify({ form, base }));
+    localStorage.setItem(draftKey(e), JSON.stringify({ form, base, asks }));
   } catch {
     // Storage blocked or full: the form still works, it just won't be remembered.
   }

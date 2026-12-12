@@ -23,9 +23,10 @@ export const TERMS_SECTIONS: TermsSection[] = [
     n: "01",
     title: "Coverage",
     items: [
-      "The base package is candid photography by me, personally.",
+      "The base package is candid photography by me, personally, for up to 3 hours.",
+      "Each hour beyond those 3 is an extra hour, charged separately; your quote shows how many.",
       "Coverage runs for the quoted hours from the agreed start time.",
-      "Posed group and family photographs, directed portraits, a second photographer, extra hours and travel outside Chennai are add-ons, quoted separately.",
+      "Posed group and family photographs, directed portraits, a second photographer and travel outside Chennai are add-ons, quoted separately.",
       "Video, albums and prints aren't part of a photography package unless we've included them in your quote.",
       "A short list of must-have people or moments is always welcome.",
     ],
@@ -37,6 +38,8 @@ export const TERMS_SECTIONS: TermsSection[] = [
     items: [
       "Your date is confirmed once the 30% advance is received.",
       "The remaining balance is due on the event day.",
+      "Same-day bookings aren't possible: every shoot needs a little planning.",
+      "For an event tomorrow, call or WhatsApp me. A next-day booking is possible when the coverage starts at least 16 hours after you get in touch, at twice the usual price.",
       "Payment by UPI or bank transfer; the details come with your quote.",
       "Your brief, my quote and this page together form our agreement.",
     ],
@@ -107,8 +110,19 @@ export const TERMS_SECTIONS: TermsSection[] = [
     title: "Quotes",
     items: [
       "Every quote is prepared for your event: dates, hours, inclusions and price.",
+      "A quote is valid for 7 days, or until the day before your event if that comes sooner.",
       "The price depends on the hours, the number of events, travel and any add-ons.",
       "Send an enquiry and you'll get a short form for your shoot details. Once you've filled it in, I reply with a quote within 12 hours.",
+    ],
+  },
+  {
+    id: "prices-and-tax",
+    n: "09",
+    title: "Prices and tax",
+    items: [
+      "Prices are final, with nothing added for tax. When your quote lists travel and stay outside Chennai at actual cost, those are paid as they come.",
+      "I'm not registered under GST yet, so no GST is charged or included, and I can't issue GST tax invoices. If you need one, for a company booking say, please tell me before you book.",
+      "You get a receipt for every payment, including the advance.",
     ],
   },
 ];

@@ -19,6 +19,14 @@ import { FORM_ENDPOINT, FORM_TOKEN } from "@/lib/form-config";
 import { useI18n, translate, type Locale } from "@/lib/i18n";
 import { getAttribution, track } from "@/lib/analytics";
 import { markEngaged } from "@/lib/engagement";
+import {
+  MIN_NOTICE_HOURS,
+  OWNER_PHONE,
+  addDays,
+  bookingWindow,
+  istDate,
+  niceDay,
+} from "@/lib/booking";
 
 export const Route = createFileRoute("/contact")({
   head: ({ match }) => {
@@ -74,7 +82,7 @@ const faqs = [
   },
   {
     q: "Is pricing hourly?",
-    a: "No. Pricing is based on the event itself and the coverage required, with no hourly limitations and no clock-watching.",
+    a: "Partly. One price covers up to 3 hours of coverage. If you need longer, each extra hour is added to that price, and your quote shows exactly how many. If the event runs past the hours you booked, the extra time is charged as set out in the terms.",
   },
   {
     q: "How do we lock a date?",
@@ -322,14 +330,51 @@ const BUDGETS = [
 ] as const;
 
 function BookingEnquiry() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [eventType, setEventType] = useState<EventType>("Wedding");
+  /** The event date from the calendar (YYYY-MM-DD), or "not fixed yet". */
+  const [date, setDate] = useState("");
+  const [dateUnsure, setDateUnsure] = useState(false);
+  /** Tomorrow and three years out, in India time; set after load so the server can't disagree. */
+  const [dateRange, setDateRange] = useState({ min: "", max: "" });
+  /** How close the date was when the enquiry went out, for the thank-you note. */
+  const [sentSoon, setSentSoon] = useState("");
   const [status, setStatus] = useState<FormStatus>("idle");
   /** Without an email there is no instant reply, so the thank-you note can't promise one. */
   const [sentNoEmail, setSentNoEmail] = useState(false);
   const [budget, setBudget] = useState<string>("");
   const locationRef = useRef<string>("");
   const locationPromiseRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    const set = () => {
+      const today = istDate();
+      const min = addDays(today, 1);
+      setDateRange((r) => (r.min === min ? r : { min, max: addDays(today, 3 * 365) }));
+    };
+    set();
+    // A page left open past midnight in India: the earliest date moves on when the tab is back.
+    const onShow = () => {
+      if (document.visibilityState === "visible") set();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, []);
+
+  // Same-day bookings aren't offered; a close date says what it means for the booking.
+  const win = bookingWindow(date);
+  const dateNote =
+    win.kind === "next-day"
+      ? t("contact.form.date.nextDay", { hours: MIN_NOTICE_HOURS, phone: OWNER_PHONE })
+      : win.kind === "short"
+        ? t("contact.form.date.short", { days: win.days, by: niceDay(win.confirmBy, locale) })
+        : win.kind === "today" || win.kind === "past"
+          ? t("contact.form.date.invalid")
+          : "";
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -365,6 +410,18 @@ function BookingEnquiry() {
     e.preventDefault();
     if (status === "sending") return;
     const form = e.currentTarget;
+    // The page may have been open since yesterday: check the date against today as it is now.
+    const w = bookingWindow(dateUnsure ? "" : date);
+    if (w.kind === "today" || w.kind === "past") {
+      const today = istDate();
+      setDateRange({ min: addDays(today, 1), max: addDays(today, 3 * 365) });
+      const input = form.elements.namedItem("date");
+      if (input instanceof HTMLInputElement) {
+        input.setCustomValidity(t("contact.form.date.invalid"));
+        input.reportValidity();
+      }
+      return;
+    }
     const data = new FormData(form);
     const email = String(data.get("email") || "").trim();
 
@@ -403,11 +460,14 @@ function BookingEnquiry() {
         city: String(data.get("city") || ""),
       });
       setSentNoEmail(!email);
+      setSentSoon(w.kind);
       setStatus("sent");
       markEngaged();
       form.reset();
       setEventType("Wedding");
       setBudget("");
+      setDate("");
+      setDateUnsure(false);
     } catch {
       setStatus("error");
     }
@@ -507,12 +567,62 @@ function BookingEnquiry() {
             autoComplete="email"
             placeholder="saikarthik@gmail.com"
           />
-          <Field n="04" label={t("contact.form.date")} name="date" placeholder="October 18, 2027" />
+          <div className="border-b border-background/25 py-6">
+            <label htmlFor="date" className="font-mono-label text-xs text-background/50">
+              04 / {t("contact.form.date")}
+            </label>
+            <input
+              id="date"
+              name="date"
+              type="date"
+              min={dateRange.min || undefined}
+              max={dateRange.max || undefined}
+              required={!dateUnsure}
+              disabled={dateUnsure}
+              value={date}
+              onChange={(e) => {
+                e.currentTarget.setCustomValidity("");
+                setDate(e.currentTarget.value);
+              }}
+              onInvalid={(e) =>
+                e.currentTarget.setCustomValidity(
+                  t(
+                    e.currentTarget.validity.valueMissing
+                      ? "contact.form.date.missing"
+                      : e.currentTarget.validity.rangeOverflow
+                        ? "contact.form.date.far"
+                        : "contact.form.date.invalid",
+                  ),
+                )
+              }
+              aria-describedby={dateNote ? "date-note" : undefined}
+              className="mt-3 w-full bg-transparent text-background [color-scheme:dark] focus:outline-none disabled:opacity-40"
+            />
+            <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-background/70">
+              <input
+                type="checkbox"
+                checked={dateUnsure}
+                onChange={(e) => {
+                  setDateUnsure(e.target.checked);
+                  if (e.target.checked) setDate("");
+                }}
+                className="h-4 w-4 accent-accent"
+              />
+              {t("contact.form.date.unsure")}
+            </label>
+            {/* A disabled field isn't sent, so "not fixed yet" goes as its own value. */}
+            {dateUnsure && <input type="hidden" name="date" value="Not fixed yet" />}
+            {dateNote && (
+              <p id="date-note" className="mt-3 text-sm text-accent" aria-live="polite">
+                {dateNote}
+              </p>
+            )}
+          </div>
           <Field n="05" label={t("contact.form.city")} name="city" placeholder="Bengaluru" />
 
           <div className="border-b border-background/25 py-6">
             <p className="font-mono-label text-xs text-background/50">
-              05 / {t("contact.form.eventType")}
+              06 / {t("contact.form.eventType")}
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
               {EVENT_TYPES.map((opt) => {
@@ -538,7 +648,7 @@ function BookingEnquiry() {
 
           <div className="border-b border-background/25 py-6">
             <p id="budget-label" className="font-mono-label text-xs text-background/50">
-              06 / {t("contact.form.budget")}
+              07 / {t("contact.form.budget")}
             </p>
             <input type="hidden" name="budget" value={budget} />
             <div className="mt-4 flex flex-wrap gap-3" role="group" aria-labelledby="budget-label">
@@ -569,7 +679,7 @@ function BookingEnquiry() {
               htmlFor="notes"
               className="font-mono-label text-xs text-background/50"
             >
-              07 / {t("contact.form.notes")}
+              08 / {t("contact.form.notes")}
             </label>
             <textarea
               id="notes"
@@ -585,7 +695,7 @@ function BookingEnquiry() {
               htmlFor="foundVia"
               className="font-mono-label text-xs text-background/50"
             >
-              08 / {t("contact.form.foundVia")}
+              09 / {t("contact.form.foundVia")}
             </label>
             <select
               id="foundVia"
@@ -638,7 +748,15 @@ function BookingEnquiry() {
           )}
           {status === "sent" && (
             <p className="mt-4 font-mono-label text-xs text-accent">
-              {t(sentNoEmail ? "contact.form.sentNoteNoEmail" : "contact.form.sentNote")}
+              {sentSoon === "next-day"
+                ? t("contact.form.sentNote.nextDay", { phone: OWNER_PHONE })
+                : t(
+                    sentNoEmail
+                      ? "contact.form.sentNoteNoEmail"
+                      : sentSoon === "short"
+                        ? "contact.form.sentNote.short"
+                        : "contact.form.sentNote",
+                  )}
             </p>
           )}
           {status === "error" && (

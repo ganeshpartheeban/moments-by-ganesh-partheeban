@@ -25,7 +25,9 @@
  *   FORM_TOKEN, SHEET_ID, NOTIFY_EMAIL, BROCHURE_URL,
  *   OWNER_TOOL_URL   the /exec URL of the deployment with access "Only myself"
  *   PAYMENT_DETAILS  optional text shown under every quote (UPI ID, bank)
- *   PRICES           optional JSON overriding PRICE_DEFAULTS
+ *   PRICES           optional JSON overriding PRICE_DEFAULTS. The site also says "twice the usual
+ *                    price" for next-day bookings (terms, contact and brief pages), so a change
+ *                    to nextDay needs the site's wording changed too.
  *   PRICE_EXCEPTIONS optional JSON list: [{"match":"name","date":"2027-01-26","base":10000}]
  * LINK_SECRET is created automatically the first time a link is signed. A lead's
  * "Link key" column changes when the owner changes or removes its email on the
@@ -67,8 +69,19 @@ const PRICE_DEFAULTS = {
   groups: 3000,        // group & family portraits, stage photos, band or cast photos
   directed: 3000,      // directed couple or bridal portraits
   advancePct: 30,
-  validDays: 7,
+  validDays: 7,        // a quote lapses after this many days, or on the day before the event when that's sooner
+  nextDay: 2,          // asked for the day before the event: this many times the usual price
 };
+
+/** Booking windows, all in India time. */
+const MIN_NOTICE_HOURS = 16;     // the least notice for a booking: from their message to the start
+const SHORT_NOTICE_DAYS = 7;     // closer than this, a quote must be confirmed by the day before
+const FOLLOW_UP_DAYS_BEFORE = 2; // a quote's one reminder goes out this many days before it lapses (never on a Sunday)
+const REMINDER_HOUR = 11;        // ...at about 11:00, two hours after the owner's 9:00 digest lists it
+// Not "the full amount you pay": a quote can list travel and stay at actual cost, outside the total.
+const TAX_LINE = "Nothing is added for tax: no GST is charged or included. I'm not registered under GST, so I can't issue GST tax invoices, but you'll get a receipt for every payment.";
+const SCRIPT_VERSION = "2026-12-12.5";
+const NEXT_DAY_LABEL = "Next-day booking";
 
 const HEADERS = [
   "Timestamp", "Type", "Status", "Name", "Email", "Phone",
@@ -79,6 +92,7 @@ const HEADERS = [
   "Ref", "Instant reply", "Thread ID", "Thread subject", "Brief",
   "Quote sent", "Quote total", "Quote",
   "Venue", "Maps link", "Start time", "Hours", "Link key", "Checked",
+  "Valid until", "Follow-up on", "Follow-up sent", "Quote message", "Date set",
 ];
 
 function _cfg(key) {
@@ -98,7 +112,17 @@ function doGet(e) {
     if (!_isOwner()) return _json({ ok: false, error: "Not allowed. Open this link while signed in to the Google account that owns the script." });
     return p.action === "quote" ? _quotePage(String(p.kind || ""), String(p.ref || "")) : _linkPage(String(p.ref || ""));
   }
-  return _json({ ok: true, service: "Moments enquiry intake", time: new Date().toISOString() });
+  return _json({ ok: true, service: "Moments enquiry intake", v: SCRIPT_VERSION,
+    digest: _triggerOn("dailyFollowUpDigest"), reminders: _triggerOn("sendQuoteReminders"), time: new Date().toISOString() });
+}
+
+/** Whether a daily trigger for `handler` is installed (see setupTriggers); null when that can't be read. */
+function _triggerOn(handler) {
+  try {
+    return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === handler; });
+  } catch (err) {
+    return null;
+  }
 }
 
 /* ---------- abuse limits ---------- */
@@ -413,6 +437,9 @@ function _prefill(ref, key, salt) {
   return {
     ok: true,
     found: true,
+    // When they first asked for each date (the enquiry's, and their briefs'): the brief page counts
+    // the 16-hour minimum, and whether it's a next-day booking, from then.
+    asks: _asksFor(f),
     threaded: !!_cell(f, "Thread ID", 200),
     name: _plainText(_cell(f, "Name", 100)),
     email: _cell(f, "Email", 120),
@@ -420,7 +447,7 @@ function _prefill(ref, key, salt) {
     eventType: checked || _knownEvent(et) ? et : "",
     date: _safeDateText(_cell(f, "Date", 60)),
     startTime: _cell(f, "Start time", 5),
-    hours: _cell(f, "Hours", 20),
+    hours: _hoursOption(_cell(f, "Hours", 20)),
     venue: _cell(f, "Venue", 200),
     mapsUrl: _cell(f, "Maps link", 500),
     city: _plainText(_typedCity(f)),
@@ -457,6 +484,22 @@ function _safeDateText(t) {
   const fine = words.every(function (w) { return /^\d{1,4}(st|nd|rd|th)?$/.test(w) || month(w) || DATE_WORDS.indexOf(w) >= 0; });
   const dated = words.some(function (w) { return /^\d/.test(w) || month(w); });
   return fine && dated ? t : "";
+}
+
+/**
+ * Text that means a date but can't be read as one ("14-15 Dec 2026", "13 Dec 2026 evening", a weekday
+ * that doesn't fit); "" for no date at all ("Not fixed yet", "may be next year", "in 2 days"). A month
+ * word next to a number, a numeric date ("13/12") or a day like "26th" counts as a date.
+ */
+function _datedText(t) {
+  t = String(t || "").replace(/\s+/g, " ").trim();
+  if (!t || _parseLooseDate(t)) return "";
+  const low = t.toLowerCase();
+  const m = "(" + MONTH_WORDS.join("|") + ")";
+  const dated = new RegExp("\\b\\d{1,4}(st|nd|rd|th)?[ ,.\\/-]*(of )?" + m + "\\b").test(low) ||
+    new RegExp("\\b" + m + "\\.?[ ,.\\/-]*\\d{1,4}\\b").test(low) ||
+    /\b\d{1,4}[\/.\-]\d{1,2}([\/.\-]\d{1,4})?\b/.test(low) || /\b\d{1,2}(st|nd|rd|th)\b/.test(low);
+  return dated ? t.slice(0, 60) : "";
 }
 
 /* ---------- email ---------- */
@@ -534,7 +577,7 @@ function _encodeWord(s) {
 
 /** Subject and message ids of a thread, so a reply threads for the client too. */
 function _threadInfo(threadId) {
-  const t = Gmail.Users.Threads.get("me", threadId, { format: "metadata", metadataHeaders: ["Message-ID", "Subject"] });
+  const t = Gmail.Users.Threads.get("me", threadId, { format: "metadata", metadataHeaders: ["Message-ID", "Subject", "To"] });
   const msgs = (t && t.messages) || [];
   if (!msgs.length) throw new Error("empty thread");
   const header = function (m, name) {
@@ -543,7 +586,9 @@ function _threadInfo(threadId) {
     return "";
   };
   const ids = msgs.map(function (m) { return header(m, "Message-ID"); }).filter(function (x) { return x; });
-  return { subject: header(msgs[0], "Subject"), last: ids[ids.length - 1] || "", refs: ids.slice(-10).join(" ") };
+  const end = msgs[msgs.length - 1];
+  return { subject: header(msgs[0], "Subject"), last: ids[ids.length - 1] || "", refs: ids.slice(-10).join(" "),
+    lastId: String(end.id || ""), lastTo: header(end, "To"), lastLabels: end.labelIds || [] };
 }
 
 /** Shared look for client emails: plain, readable, no images. */
@@ -566,7 +611,10 @@ function _signatureText() {
 
 function _notifyOwner(p, type, when, ref, reply) {
   const label = type === "enquiry" ? "New enquiry" : type === "notify" ? "Notify signup" : "New testimonial";
-  const subject = label + DOT + (p.name || "anon") + (p.eventType ? DOT + p.eventType : "");
+  const iso = type === "enquiry" ? _parseLooseDate(p.date) : "";
+  const win = _dateWindow(iso, when);
+  const flag = WINDOW_FLAGS[win] || "";
+  const subject = label + (flag ? DOT + flag : "") + DOT + (p.name || "anon") + (p.eventType ? DOT + p.eventType : "");
   const first = String(p.name || "there").split(" ")[0];
   const wa = _waLink(
     p.phone,
@@ -580,7 +628,7 @@ function _notifyOwner(p, type, when, ref, reply) {
     "Email: " + (p.email || "-"),
     "Phone: " + (p.phone || "-"),
     "Event: " + (p.eventType || "-"),
-    "Date: " + (p.date || "-"),
+    "Date: " + (iso ? _dayText(iso) : p.date || "-"),
     "City: " + (p.city || "-"),
     "Budget: " + (p.budget || "-"),
     "Found via: " + (p.foundVia || "-"),
@@ -595,14 +643,17 @@ function _notifyOwner(p, type, when, ref, reply) {
   if (type === "enquiry") {
     const r = String(reply || "");
     lines.unshift(
-      "Instant reply with the shoot-details link: " + (r || "-"),
-      /^sent/.test(r) ? "Their brief will come to you as \"Shoot brief\" with a quote link."
+      "Instant reply" + (win === "today" ? " (same-day, so without the shoot-details link)" : " with the shoot-details link") + ": " + (r || "-"),
+      /^sent/.test(r) && win === "today" ? "It said same-day bookings aren't possible, and asked them to reply if the date is wrong."
+        : /^sent/.test(r) ? "Their brief will come to you as \"Shoot brief\" with a quote link."
         : r === "no valid email" ? "They gave no email, so they don't have the brief link yet. Ask for it (WhatsApp link below), then send the link from the page below."
         : "The instant reply didn't go out, so they don't have the brief link yet. Send it from the page below.",
       "Add details (venue, timings) and send the brief link yourself: " + _linkToolLink(ref),
       "To quote now, without waiting for the brief: " + _quoteLink("enquiry", ref),
       ""
     );
+    const soon = _windowNote(win, iso, when);
+    if (soon) lines.unshift(soon, "");
   }
   if (p._sheetError) lines.unshift("NOT SAVED TO THE SHEET: " + p._sheetError + "  (check SHEET_ID in Script properties)", "");
   if (wa) lines.push("", "WhatsApp the client (prefilled): " + wa);
@@ -611,37 +662,240 @@ function _notifyOwner(p, type, when, ref, reply) {
   MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), subject, lines.join("\n"), opts);
 }
 
-/** Instant reply to an enquiry. Returns the thread it started. */
+/**
+ * Instant reply to an enquiry. Returns the thread it started. The wording follows their date: the
+ * usual reply with the brief link; a priority one when the date is under a week away; "call me now"
+ * for tomorrow; and for today a kind no, as same-day bookings aren't offered.
+ */
 function _autoReply(p, ref) {
   const email = String(p.email || "").trim();
   const first = _firstName(p.name);
   const ev = _enquiryEvent(p.eventType);
   // Their date only when it reads as one: anyone can type someone else's email into a public form.
   const iso = _parseLooseDate(p.date);
-  const date = iso ? _niceDate(iso) : _safeDateText(p.date);
-  const about = ev ? "your " + ev + (date ? " on " + date : "") : "";
+  const win = _dateWindow(iso);
+  const date = win === "past" ? "" : iso ? _niceDate(iso) : _safeDateText(p.date);
+  const when = win === "today" ? "today" : win === "next-day" ? "tomorrow, " + date : date ? "on " + date : "";
+  const about = ev ? "your " + ev + (when ? " " + when : "") : "";
   const subject = "Your " + (ev ? ev + " " : "") + "enquiry" + DOT + BRAND;
   const link = _briefLink(ref);
   const wa = "https://wa.me/" + OWNER_WHATSAPP + "?text=" + encodeURIComponent("Hi Ganesh Partheeban, I just sent an enquiry through your site.");
   const a = 'style="color:#1c1b19"';
-  const html = _mailHtml(
-    "<p>Hi " + _esc(first) + ",</p>" +
-    "<p>Thank you for your enquiry" + (about ? " about " + _esc(about) : "") + ". " +
-      "This is an automatic reply, so you have the next step straight away. I read every enquiry myself and will write to you personally " + REPLY_PROMISE + ".</p>" +
-    "<p>To plan the coverage and quote exactly what you need, I'd love a few details about the day: the venue, timings, hours and what matters most to you. I've filled in what you've already told me, so it takes about three minutes.</p>" +
-    '<p style="margin:24px 0"><a href="' + link + '" style="display:inline-block;background:#1c1b19;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600">Fill in your shoot details</a></p>' +
-    "<p>If you'd rather talk, call me on <a " + a + ' href="tel:+' + OWNER_WHATSAPP + '">' + OWNER_PHONE + "</a> or message me on <a " + a + ' href="' + wa + '">WhatsApp</a>.</p>' +
-    _signature()
-  );
-  const text = [
-    "Hi " + first + ",", "",
-    "Thank you for your enquiry" + (about ? " about " + about : "") + ". This is an automatic reply, so you have the next step straight away. I read every enquiry myself and will write to you personally " + REPLY_PROMISE + ".", "",
-    "To plan the coverage and quote exactly what you need, I'd love a few details about the day: the venue, timings, hours and what matters most to you. I've filled in what you've already told me, so it takes about three minutes:",
-    link, "",
-    "If you'd rather talk, call or WhatsApp me on " + OWNER_PHONE + ".",
-  ].join("\n") + "\n" + _signatureText();
-  const sent = _send({ to: email, subject: subject, html: html, text: text });
+  const tel = "<a " + a + ' href="tel:+' + OWNER_WHATSAPP + '">' + OWNER_PHONE + "</a>";
+  const button = function (href, label) {
+    return '<p style="margin:24px 0"><a href="' + href + '" style="display:inline-block;background:#1c1b19;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600">' + label + "</a></p>";
+  };
+  const talkHtml = "<p>If you'd rather talk, call me on " + tel + " or message me on <a " + a + ' href="' + wa + '">WhatsApp</a>.</p>';
+  const talkText = "If you'd rather talk, call or WhatsApp me on " + OWNER_PHONE + ".";
+  const thanks = "Thank you for your enquiry" + (about ? " about " + about : "") + ".";
+  const quick = thanks + " This is an automatic reply, so you have the next step straight away.";
+  const day = "the venue, timings, hours and what matters most to you";
+  let html = "<p>Hi " + _esc(first) + ",</p>";
+  let text = ["Hi " + first + ",", ""];
+  if (win === "today") {
+    const p1 = thanks + " This is an automatic reply.";
+    const p2 = (about ? "" : "Your date is today, and ") + "I'm sorry, I can't take same-day bookings: every shoot needs a little planning to do it well. If the date isn't right, just reply to this email with the correct one, and I'll get back to you " + REPLY_PROMISE + ".";
+    html += "<p>" + _esc(p1) + "</p><p>" + _esc(p2) + "</p>" + talkHtml;
+    text = text.concat([p1, "", p2, "", talkText]);
+  } else if (win === "next-day") {
+    const lead = about ? "As it's tomorrow" : "As your date is tomorrow";
+    const p3 = "I can take a next-day booking when the coverage starts at least " + MIN_NOTICE_HOURS + " hours after you got in touch" +
+      (_prices().nextDay > 1 ? ", and it's charged at " + _timesText() + " the usual price, since I rearrange my schedule to be there." : ".");
+    html += "<p>" + _esc(quick) + "</p>" +
+      "<p>" + lead + ", the quickest way is to call or WhatsApp me now on " + tel + ", so we can settle the details today.</p>" +
+      button(wa, "WhatsApp me now") + "<p>" + _esc(p3) + "</p>" +
+      "<p>If I miss your call, <a " + a + ' href="' + link + '">fill in your shoot details</a> (' + day + ") and I'll reply as soon as I can.</p>";
+    text = text.concat([quick, "", lead + ", the quickest way is to call or WhatsApp me now on " + OWNER_PHONE + ", so we can settle the details today.", "",
+      p3, "", "If I miss your call, fill in your shoot details (" + day + ") here, and I'll reply as soon as I can:", link]);
+  } else if (win === "short") {
+    const p2 = "As your date is only " + _daysAway(iso) + " days away, I'll make it a priority: fill in a few details about the day (" + day + ") and I'll send your quote " + REPLY_PROMISE + ". I've filled in what you've already told me, so it takes about three minutes.";
+    const p3 = "To hold the date, the quote will need confirming by " + _dayText(_addDays(iso, -1)) + ", the day before.";
+    html += "<p>" + _esc(quick) + "</p><p>" + _esc(p2) + "</p>" + button(link, "Fill in your shoot details") + "<p>" + _esc(p3) + "</p>" + talkHtml;
+    text = text.concat([quick, "", p2.replace(/\.$/, ":"), link, "", p3, "", talkText]);
+  } else {
+    const p1 = quick + " I read every enquiry myself and will write to you personally " + REPLY_PROMISE + ".";
+    const p2 = "To plan the coverage and quote exactly what you need, I'd love a few details about the day: " + day + ". I've filled in what you've already told me, so it takes about three minutes.";
+    html += "<p>" + _esc(p1) + "</p><p>" + _esc(p2) + "</p>" + button(link, "Fill in your shoot details") + talkHtml;
+    text = text.concat([p1, "", p2.replace(/\.$/, ":"), link, "", talkText]);
+  }
+  const sent = _send({ to: email, subject: subject, html: _mailHtml(html + _signature()), text: text.join("\n") + "\n" + _signatureText() });
   return { threadId: sent.threadId, subject: subject };
+}
+
+/* ---------- dates, hours and booking windows ---------- */
+
+const WINDOW_FLAGS = { "past": "DATE PASSED", "today": "SAME-DAY", "next-day": "NEXT-DAY", "short": "SHORT NOTICE" };
+
+/** Whole days from today (India time, or the day of `now`) to `iso`, a yyyy-MM-dd date; NaN when it isn't one. */
+function _daysAway(iso, now) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m) return NaN;
+  const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(Utilities.formatDate(now || new Date(), TZ, "yyyy-MM-dd"));
+  return Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(+t[1], +t[2] - 1, +t[3])) / 86400000);
+}
+
+/** How close a date is: "past", "today", "next-day", "short" (2 to 6 days away), "normal", or "" for no date. */
+function _dateWindow(iso, now) {
+  const d = _daysAway(iso, now);
+  if (!isFinite(d)) return "";
+  return d < 0 ? "past" : d === 0 ? "today" : d === 1 ? "next-day" : d < SHORT_NOTICE_DAYS ? "short" : "normal";
+}
+
+/** Hours from `now` to the start (yyyy-MM-dd and HH:mm, India time); NaN when either is missing. */
+function _hoursToStart(iso, time, now) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  const t = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(time || ""));
+  if (!m || !t) return NaN;
+  const start = Date.UTC(+m[1], +m[2] - 1, +m[3], +t[1], +t[2]) - 330 * 60000;
+  return (start - (now || new Date()).getTime()) / 3600000;
+}
+
+/**
+ * When the client asked for an enquiry's date: its Timestamp, or later, when the date was given or
+ * changed afterwards on the brief link page ("Date set"). null when there's no Timestamp.
+ */
+function _askedAt(found) {
+  const ts = _get(found, "Timestamp");
+  let t = ts instanceof Date ? ts : null;
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(_cell(found, "Date set", 20));
+  if (m) {
+    const set = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - 330 * 60000);
+    if (!t || set.getTime() > t.getTime()) t = set;
+  }
+  return t;
+}
+
+/**
+ * When they first asked for a brief's date (yyyy-MM-dd `iso`): the earliest of the brief's own time
+ * (`fallback`), the enquiry's time when the enquiry named that date, and an earlier brief of the
+ * same enquiry for that date (the row `skipRow` aside).
+ */
+function _briefAsked(enq, iso, fallback, skipRow) {
+  if (!enq || !iso) return fallback;
+  let best = fallback instanceof Date ? fallback : null;
+  const earlier = function (t) { if (t instanceof Date && (!best || t.getTime() < best.getTime())) best = t; };
+  if (_parseLooseDate(_cell(enq, "Date", 60)) === iso) earlier(_askedAt(enq));
+  try { earlier(_briefsAsking(String(_get(enq, "Ref")), skipRow || 0)[iso]); } catch (err) { console.error("brief dates lookup failed: " + err); }
+  return best || fallback;
+}
+
+/** The briefs of the enquiry `enqRef` (the row `skipRow` aside): { yyyy-MM-dd date: its earliest Timestamp }. */
+function _briefsAsking(enqRef, skipRow) {
+  const out = {};
+  const sheet = _openBriefSheet();
+  const idx = _headerIndex(sheet);
+  const last = sheet.getLastRow();
+  if (!enqRef || last < 2 || idx["Enquiry ref"] === undefined || idx["Date"] === undefined || idx["Timestamp"] === undefined) return out;
+  sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues().forEach(function (r, i) {
+    if (i + 2 === skipRow || String(r[idx["Enquiry ref"]]) !== enqRef) return;
+    const v = r[idx["Date"]];
+    const iso = v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd") : _parseLooseDate(String(v));
+    const t = r[idx["Timestamp"]];
+    if (iso && t instanceof Date && (!out[iso] || t.getTime() < out[iso].getTime())) out[iso] = t;
+  });
+  return out;
+}
+
+/** Each date the lead `enq` has asked for (its own, and its briefs'), with when it first did: [{ date, at }]. */
+function _asksFor(enq) {
+  const out = {};
+  const put = function (iso, t) { if (iso && t instanceof Date && (!out[iso] || t.getTime() < out[iso].getTime())) out[iso] = t; };
+  put(_parseLooseDate(_cell(enq, "Date", 60)), _askedAt(enq));
+  try {
+    const briefs = _briefsAsking(String(_get(enq, "Ref")), 0);
+    Object.keys(briefs).forEach(function (iso) { put(iso, briefs[iso]); });
+  } catch (err) { console.error("brief dates lookup failed: " + err); }
+  return Object.keys(out).sort().slice(-12).map(function (iso) { return { date: iso, at: out[iso].toISOString() }; });
+}
+
+/** A yyyy-MM-dd date plus `n` days. */
+function _addDays(iso, n) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) + n * 86400000).toISOString().slice(0, 10);
+}
+
+/** "Sat 19 Dec 2026" for a yyyy-MM-dd date; anything else unchanged. */
+function _dayText(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m) return String(iso || "");
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] + " " + _niceDate(iso);
+}
+
+/** Hours on a form ("4", 4, "Full day", an older "2") as hours of coverage, never below the base; 0 when unknown. */
+function _hoursNum(v) {
+  const P = _prices();
+  const t = String(v === undefined || v === null ? "" : v).trim();
+  if (!t) return 0;
+  if (/full/i.test(t)) return P.fullDayHours;
+  const n = parseFloat(t);
+  return isFinite(n) && n > 0 ? Math.max(P.baseHours, Math.round(n)) : 0;
+}
+
+/** How hours read to a client: "Up to 3 hours (included)", "5 hours (3 included + 2 extra)". */
+function _hoursText(v) {
+  const n = _hoursNum(v);
+  if (!n) return String(v === undefined || v === null ? "" : v).trim();
+  const P = _prices();
+  if (n <= P.baseHours) return "Up to " + P.baseHours + " hours (included)";
+  return n + " hours" + (n >= P.fullDayHours ? ", a full day" : "") + " (" + P.baseHours + " included + " + (n - P.baseHours) + " extra)";
+}
+
+/** "2 extra hours, beyond the 3 included": the quote line for extra hours. */
+function _extraLabel(n) {
+  return n + " extra hour" + (n > 1 ? "s" : "") + ", beyond the " + _prices().baseHours + " included";
+}
+
+/** "twice", for the next-day price in a sentence. */
+function _timesText() {
+  const n = _prices().nextDay;
+  return n === 2 ? "twice" : n + " times";
+}
+function _nextDayNote() {
+  const t = _timesText();
+  return t.charAt(0).toUpperCase() + t.slice(1) + " the usual price, for a booking made the day before";
+}
+
+/** The owner's heads-up about an enquiry's date: "" unless it's close (or wrong). */
+function _windowNote(win, iso, asked) {
+  if (win === "past") return "DATE PASSED: their date, " + _dayText(iso) + ", has already gone (probably a typo). The instant reply left it out.";
+  if (win === "today") return "SAME-DAY: their date is today. Same-day bookings aren't offered.";
+  if (win === "next-day") {
+    const earliest = asked.getTime() + MIN_NOTICE_HOURS * 3600000;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    const dayStart = Date.UTC(+m[1], +m[2] - 1, +m[3]) - 330 * 60000;
+    const start = earliest <= dayStart ? "Any start time tomorrow is at least " + MIN_NOTICE_HOURS + " hours away"
+      : "Take it only if the coverage starts at " + Utilities.formatDate(new Date(earliest), TZ, "h:mm a") + " or later (" + MIN_NOTICE_HOURS + " hours after they asked)";
+    return "NEXT-DAY: their date is tomorrow, " + _dayText(iso) + ". Call them now. " + start + "." +
+      (_prices().nextDay > 1 ? " It's " + _timesText() + " the usual price; the quote page adds that line." : "");
+  }
+  if (win === "short") return "SHORT NOTICE: their date is " + _dayText(iso) + ", " + _daysAway(iso, asked) + " days away. Quote within 12 hours; the quote will be valid until " + _dayText(_addDays(iso, -1)) + ", the day before.";
+  return "";
+}
+
+/**
+ * The owner's heads-up about a brief's date and start time: { tag, line }, both empty unless it's
+ * close. `asked`: when they first asked for this date (their enquiry's time, when it named it).
+ */
+function _briefFlag(p, now, asked) {
+  asked = asked instanceof Date ? asked : now;
+  const iso = _parseLooseDate(String(p.date || ""));
+  const win = _dateWindow(iso, now);
+  const lead = _hoursToStart(iso, String(p.startTime || "").trim(), asked);
+  const earlier = asked.getTime() < now.getTime() - 60000;
+  if (win === "past") return { tag: "DATE PASSED", line: "DATE PASSED: " + _dayText(iso) + " has already gone. Check the date with them." };
+  if (win === "today") return { tag: "SAME-DAY", line: "SAME-DAY: the date is today. Same-day bookings aren't offered, so call them if you want to make an exception." };
+  if (isFinite(lead) && lead < MIN_NOTICE_HOURS) return { tag: "UNDER " + MIN_NOTICE_HOURS + " HOURS",
+    line: "UNDER " + MIN_NOTICE_HOURS + " HOURS: the coverage starts about " + Math.max(0, Math.floor(lead)) + " hours after they " + (earlier ? "first asked" : "sent this") + ", inside your " + MIN_NOTICE_HOURS + "-hour minimum. Call them before you quote." };
+  if (win === "next-day") {
+    // A next-day booking (and its price) only when they first asked the day before.
+    const dayBefore = _dateWindow(iso, asked) === "next-day";
+    if (!dayBefore) return { tag: "TOMORROW", line: "TOMORROW: the event is tomorrow, so call them now. They first asked on " +
+      _dayText(Utilities.formatDate(asked, TZ, "yyyy-MM-dd")) + ", so it isn't a next-day booking: the usual price. The quote is valid until the end of today." };
+    return { tag: "NEXT-DAY", line: "NEXT-DAY: it's tomorrow, so call them now. " +
+      (_prices().nextDay > 1 ? "The quote page adds the next-day line (" + _timesText() + " the usual price), and the" : "The") + " quote is valid until the end of today." };
+  }
+  if (win === "short") return { tag: "SHORT NOTICE", line: "SHORT NOTICE: " + _dayText(iso) + " is " + _daysAway(iso, now) + " days away. Quote within 12 hours; the quote will be valid until " + _dayText(_addDays(iso, -1)) + ", the day before." };
+  return { tag: "", line: "" };
 }
 
 /* ---------- shoot brief (/brief on the site) ---------- */
@@ -677,7 +931,7 @@ const BRIEF_FIELDS = [
 const BRIEF_HEADERS = ["Timestamp", "Ref", "Status"]
   .concat(BRIEF_FIELDS.map(function (f) { return f[0]; }))
   .concat(["Source page", "Locale", "UTM source", "UTM medium", "UTM campaign", "User agent", "Copy sent", "Quote sent", "Owner notes",
-    "Enquiry ref", "Thread ID", "Thread subject", "Quote total", "Quote"]);
+    "Enquiry ref", "Thread ID", "Thread subject", "Quote total", "Quote", "Valid until", "Follow-up on", "Follow-up sent", "Quote message"]);
 
 function _handleBrief(p, now) {
   // A brief belongs to a client's own link (the instant reply's, or one the owner sent). One that
@@ -728,6 +982,9 @@ function _handleBrief(p, now) {
       _set(enq, "Brief", ref);
       const st = String(_get(enq, "Status"));
       if (st === "New" || st === "Contacted" || st === "Link sent" || !st) _set(enq, "Status", "Brief received");
+      // New answers make the quotes sent so far out of date: their reminders wait for the next quote.
+      if (_cell(enq, "Follow-up on", 40) && !_cell(enq, "Follow-up sent", 80)) _setText(enq, "Follow-up on", "");
+      _dropBriefFollowUps(enqRef, 0, false);
     } catch (err) { console.error("enquiry update failed: " + err); }
   }
 
@@ -745,9 +1002,11 @@ function _handleBrief(p, now) {
         ? ["NOT SAVED TO THE SHEET: " + sheetError + "  (check SHEET_ID in Script properties).",
            "The quote page needs the sheet row, so reply to the client yourself.", "", _briefLines(p, now)]
         : ["Review and quote:", _quoteLink("brief", ref), thread, "", _briefLines(p, now)];
+      const flag = _briefFlag(p, now, _briefAsked(enq, _parseLooseDate(String(p.date || "")), now));
+      if (flag.line) lines.unshift(flag.line, "");
       if (!linked) lines.unshift("This brief came without the client's own link: from an old copy of the page, a link you've since replaced, or someone typing another person's details. Check it's genuine before you reply or quote.", "");
       if (wa) lines.push("", "WhatsApp the client: " + wa);
-      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief" + (linked ? "" : " (no link)") + DOT + ref,
+      MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief" + (linked ? "" : " (no link)") + (flag.tag ? DOT + flag.tag : "") + DOT + ref,
         lines.join("\n"), _validEmail(addr) ? { replyTo: addr } : {});
     } catch (err) { console.error("brief notify failed: " + err); }
   }
@@ -790,7 +1049,7 @@ function _briefPairs(p) {
   BRIEF_FIELDS.forEach(function (f) {
     const raw = p[f[1]];
     const v = raw instanceof Date ? Utilities.formatDate(raw, TZ, "d MMM yyyy") : String(raw || "").trim();
-    if (v) out.push([f[2], f[1] === "date" ? _niceDate(v) : v]);
+    if (v) out.push([f[2], f[1] === "date" ? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? _dayText(v) : _niceDate(v)) : f[1] === "hours" ? _hoursText(v) : v]);
   });
   return out;
 }
@@ -867,8 +1126,15 @@ function _loadCase(kind, ref) {
     const p = {};
     BRIEF_FIELDS.forEach(function (fl) { p[fl[1]] = _get(f, fl[0]); });
     if (p.date instanceof Date) p.date = Utilities.formatDate(p.date, TZ, "yyyy-MM-dd");
+    // A date the owner retyped by hand ("13/12/2026") still counts.
+    const iso = _parseLooseDate(String(p.date));
+    const enqRef = String(_get(f, "Enquiry ref"));
+    let enq = null;
+    if (enqRef && iso) { try { enq = _findRow(_openSheet(), "Ref", enqRef); } catch (err) { console.error("enquiry lookup failed: " + err); } }
+    const ts = _get(f, "Timestamp");
     return { kind: kind, ref: ref, found: f, p: p, name: String(p.name), email: String(p.email).trim(), phone: String(p.phone),
-      date: String(p.date), shoot: "your " + _shootName(p) + (p.date ? " on " + _niceDate(p.date) : ""),
+      date: String(p.date), iso: iso,
+      startTime: _cell(f, "Start time", 5), asked: _briefAsked(enq, iso, ts instanceof Date ? ts : null, f.rowNo), shoot: "your " + _shootName(p) + (p.date ? " on " + _niceDate(p.date) : ""),
       title: _briefEvent(p) + (p.date ? DOT + _niceDate(p.date) : ""),
       threadId: String(_get(f, "Thread ID")), threadSubject: String(_get(f, "Thread subject")),
       enquiryRef: String(_get(f, "Enquiry ref")), details: _briefPairs(p) };
@@ -886,12 +1152,12 @@ function _loadCase(kind, ref) {
     const named = et && et.toLowerCase() !== "other" ? et : "";
     const ev = _enquiryEvent(named) || (named ? _shootName({ eventType: named }) : "");
     const details = [["Name", _get(f, "Name")], ["Email", _get(f, "Email")], ["Phone", _get(f, "Phone")],
-      ["Event", et], ["Date", nice], ["Coverage starts", _cell(f, "Start time", 5)], ["Hours", _cell(f, "Hours", 20)],
+      ["Event", et], ["Date", iso ? _dayText(iso) : nice], ["Coverage starts", _cell(f, "Start time", 5)], ["Hours", _hoursText(_cell(f, "Hours", 20))],
       ["Venue", _get(f, "Venue")], ["Google Maps", _get(f, "Maps link")], ["City", _typedCity(f)], ["Budget", _get(f, "Budget")],
       ["Message", _get(f, "Message")]].filter(function (kv) { return String(kv[1]).trim(); })
       .map(function (kv) { return [kv[0], String(kv[1])]; });
     return { kind: kind, ref: ref, found: f, p: { hours: _cell(f, "Hours", 20) }, name: String(_get(f, "Name")), email: String(_get(f, "Email")).trim(),
-      phone: String(_get(f, "Phone")), date: date, shoot: "your " + (ev || "shoot") + (when ? " on " + when : ""),
+      phone: String(_get(f, "Phone")), date: date, iso: iso, startTime: _cell(f, "Start time", 5), asked: _askedAt(f), shoot: "your " + (ev || "shoot") + (when ? " on " + when : ""),
       title: (named || "Enquiry") + (when ? DOT + when : ""),
       threadId: String(_get(f, "Thread ID")), threadSubject: String(_get(f, "Thread subject")), enquiryRef: ref, details: details };
   }
@@ -903,12 +1169,11 @@ function _quoteDefaults(c) {
   const P = _prices();
   const ex = _exception(c);
   const lines = [{ label: "Candid photography by " + OWNER_NAME + ", up to " + P.baseHours + " hours", amount: ex ? ex.base : P.base, note: "" }];
-  const h = String(c.p.hours || "").trim();
-  const hours = /full/i.test(h) ? P.fullDayHours : Number(h) || 0;
+  const hours = _hoursNum(c.p.hours);
   const addons = String(c.p.addons || "").split(", ").map(function (s) { return s.trim(); }).filter(String);
   let extra = Math.max(0, hours - P.baseHours);
   if (!extra && addons.some(function (a) { return /extra hours/i.test(a); })) extra = 1;
-  if (extra) lines.push({ label: "Extra coverage, " + extra + " hour" + (extra > 1 ? "s" : ""), amount: extra * P.extraHour, note: "" });
+  if (extra) lines.push({ label: _extraLabel(extra), amount: extra * P.extraHour, note: "" });
   addons.forEach(function (a) {
     if (/extra hours/i.test(a)) return;
     if (/second photographer/i.test(a)) lines.push({ label: "Second photographer", amount: P.second, note: "" });
@@ -918,13 +1183,18 @@ function _quoteDefaults(c) {
     else if (/something else/i.test(a)) lines.push({ label: String(c.p.addonOther || "Add-on").slice(0, 120), amount: 0, note: "" });
     else lines.push({ label: a.slice(0, 120), amount: 0, note: "" });
   });
+  // Asked for the day before the event: a next-day booking, at twice the usual price.
+  if (P.nextDay > 1 && c.asked instanceof Date && _dateWindow(c.iso, c.asked) === "next-day") {
+    const usual = lines.reduce(function (s, l) { return s + Math.max(0, l.amount); }, 0);
+    lines.push({ label: NEXT_DAY_LABEL, amount: Math.round(usual * (P.nextDay - 1)), note: _nextDayNote() });
+  }
   return { lines: lines, advancePct: P.advancePct, validDays: P.validDays, note: "",
     floor: ex ? ex.floor : P.floor, exception: !!ex, prices: P };
 }
 
 function _int(v, lo, hi, dflt) {
   const n = Math.round(Number(String(v === undefined || v === null ? "" : v).replace(/[^\d.\-]/g, "")));
-  if (!isFinite(n) || String(v).trim() === "") return dflt;
+  if (!isFinite(n) || v === undefined || v === null || String(v).trim() === "") return dflt;
   return Math.min(hi, Math.max(lo, n));
 }
 function _clip(v, n) { return String(v || "").replace(/[\r\n]+/g, " ").trim().slice(0, n); }
@@ -943,9 +1213,53 @@ function _quoteBuild(c, q) {
   const errors = [];
   if (!lines.length) errors.push("Add at least one line.");
   if (total < d.floor) errors.push("The total can't be below " + _inr(d.floor) + ".");
-  const validUntil = new Date(Date.now() + days * 86400000);
+  // Valid for `days`, but only until the day before the event (or today, when the event is tomorrow).
+  const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  let until = _addDays(today, days);
+  let capped = false;
+  if (c.iso) {
+    const eve = _addDays(c.iso, -1);
+    if (eve < until) { until = eve > today ? eve : today; capped = true; }
+  }
+  const warnings = [];
+  const win = _dateWindow(c.iso);
+  if (win === "past") warnings.push("The event date, " + _dayText(c.iso) + ", has passed. Check the date with them before you send.");
+  else if (win === "today") warnings.push("The event is today.");
+  // A date only a person can read ("14-15 Dec 2026") can't cut the quote off or time its reminder.
+  const dateText = c.iso ? "" : _datedText(c.date);
+  if (dateText) warnings.push("The event date (\"" + dateText + "\") can't be read as one date, so this quote isn't cut off at the day before the event, and it gets no automatic reminder. Set the days it's valid for so it ends before the event.");
+  const lead = c.asked instanceof Date ? _hoursToStart(c.iso, c.startTime, c.asked) : NaN;
+  if (isFinite(lead) && lead < MIN_NOTICE_HOURS) warnings.push("They asked " + Math.max(0, Math.floor(lead)) + " hours before the start, inside your " + MIN_NOTICE_HOURS + "-hour minimum.");
+  // The next-day line is the usual price again (times one less than the multiplier): it has to match the other lines.
+  const P = d.prices;
+  const nd = lines.filter(function (l) { return l.label === NEXT_DAY_LABEL; });
+  const due = c.asked instanceof Date && _dateWindow(c.iso, c.asked) === "next-day";
+  if (nd.length > 1) warnings.push("There are " + nd.length + " \"" + NEXT_DAY_LABEL + "\" lines: keep one.");
+  else if (nd.length === 1 && P.nextDay > 1 && !due) {
+    warnings.push("There's a \"" + NEXT_DAY_LABEL + "\" line, but this isn't a next-day booking: " +
+      (c.iso && c.asked instanceof Date ? "they first asked for " + _dayText(c.iso) + " on " + _dayText(Utilities.formatDate(c.asked, TZ, "yyyy-MM-dd")) + "." :
+        c.iso ? "there's no record of when they asked." : "the event date can't be read.") + " Remove it unless you mean to charge it.");
+  } else if (nd.length === 1 && P.nextDay > 1) {
+    const rest = lines.reduce(function (s, l) { return l.label === NEXT_DAY_LABEL ? s : s + Math.max(0, l.amount); }, 0);
+    const want = Math.round(rest * (P.nextDay - 1));
+    if (nd[0].amount !== want) warnings.push("The \"" + NEXT_DAY_LABEL + "\" line is " + _inr(nd[0].amount) + ", but at " + _timesText() + " the usual price it would be " + _inr(want) + " (the other lines come to " + _inr(rest) + ").");
+  } else if (!nd.length && P.nextDay > 1 && win === "next-day") {
+    warnings.push("The event is tomorrow and there's no \"" + NEXT_DAY_LABEL + "\" line." +
+      (c.asked instanceof Date ? " They asked on " + _dayText(Utilities.formatDate(c.asked, TZ, "yyyy-MM-dd")) + "." : "") +
+      " If they first asked for this date today, add it with + Next-day; if they asked earlier, it isn't needed.");
+  }
+  // Booked anywhere in the lead (this row, its enquiry, another brief of it): a revised quote, not a new offer.
+  const booked = _leadBooked(c);
+  if (booked) warnings.push("This lead is marked Booked: the email says the date is already confirmed, with no new advance or deadline, and sending keeps it Booked, with no reminder.");
   return { lines: lines, total: total, advancePct: pct, advance: advance, balance: total - advance, validDays: days,
-    validUntil: validUntil, note: String(q.note || "").trim().slice(0, 1500), errors: errors, floor: d.floor };
+    validUntil: until, validCapped: capped, today: today, note: String(q.note || "").trim().slice(0, 1500), errors: errors,
+    warnings: warnings, floor: d.floor, dateUnreadable: !!dateText, booked: booked };
+}
+
+/** When a quote lapses, in words: "Sat 19 Dec 2026", "Tue 15 Dec 2026, the day before your event", "the end of today". */
+function _validText(b, yours) {
+  if (b.validUntil === b.today) return "the end of today";
+  return _dayText(b.validUntil) + (b.validCapped ? ", the day before " + (yours ? "your" : "the") + " event" : "");
 }
 
 /** Rupees, Indian grouping: 120000 -> "\u20B91,20,000". */
@@ -962,7 +1276,7 @@ function _amountText(l) { return l.amount ? _inr(l.amount) : l.note || "Included
 /** The quote email: note, lines, booking terms, then the brief for reference. */
 function _quoteEmail(c, b) {
   const first = _firstName(c.name);
-  const until = Utilities.formatDate(b.validUntil, TZ, "d MMM yyyy");
+  const until = _validText(b, true);
   const pay = String(_cfg("PAYMENT_DETAILS") || "").trim();
   const td = 'style="padding:10px 0;border-bottom:1px solid #e6e2da;vertical-align:top"';
   const tdr = 'style="padding:10px 0 10px 16px;border-bottom:1px solid #e6e2da;text-align:right;white-space:nowrap;vertical-align:top"';
@@ -970,11 +1284,15 @@ function _quoteEmail(c, b) {
     return "<tr><td " + td + ">" + _esc(l.label) + (l.amount && l.note ? '<br><span style="color:#6b6760;font-size:14px">' + _esc(l.note) + "</span>" : "") +
       "</td><td " + tdr + ">" + _esc(_amountText(l)) + "</td></tr>";
   }).join("");
-  const booking = (b.advancePct
-    ? "To confirm your date, the advance is " + b.advancePct + "% (" + _inr(b.advance) + "). The balance of " + _inr(b.balance) + " is due on the event day."
-    : "The full amount is due on the event day.") +
-    " This quote is valid until " + until + ", and the date is held once the advance is received.";
-  const next = pay ? "Payment details: " + pay : "If you'd like to go ahead, just reply to this email and I'll send the payment details.";
+  const booking = b.booked
+    ? "Your date is already confirmed. This revised quote replaces the earlier one: the advance you've paid counts towards the new total, and the balance is due on the event day."
+    : (b.advancePct
+      ? "To confirm your date, the advance is " + b.advancePct + "% (" + _inr(b.advance) + "). The balance of " + _inr(b.balance) + " is due on the event day."
+      : "The full amount is due on the event day.") +
+      " This quote is valid until " + until + ", and the date is held once the advance is received.";
+  const next = b.booked
+    ? (pay ? "Payment details: " + pay + ". " : "") + "If anything here needs changing, just reply to this email."
+    : pay ? "Payment details: " + pay : "If you'd like to go ahead, just reply to this email and I'll send the payment details.";
   const noteHtml = b.note ? b.note.split(/\n{2,}/).map(function (para) { return "<p>" + _esc(para).replace(/\n/g, "<br>") + "</p>"; }).join("") : "";
   const brief = c.kind === "brief" && c.details.length
     ? '<p style="margin:32px 0 8px;font-weight:600">Your brief, for reference</p><table style="border-collapse:collapse;width:100%;font-size:14px;color:#3d3a35">' +
@@ -988,6 +1306,7 @@ function _quoteEmail(c, b) {
     "<p>Here is your quote for " + _esc(c.shoot) + ".</p>" +
     '<table style="border-collapse:collapse;width:100%;margin:8px 0 4px">' + rows +
     '<tr><td style="padding:12px 0;font-weight:700">Total</td><td style="padding:12px 0 12px 16px;text-align:right;font-weight:700;white-space:nowrap">' + _inr(b.total) + "</td></tr></table>" +
+    '<p style="margin:0 0 16px;color:#6b6760;font-size:14px">' + _esc(TAX_LINE) + "</p>" +
     "<p>" + _esc(booking) + "</p><p>" + _esc(next) + "</p>" +
     '<p>What\'s included, delivery and booking terms: <a style="color:#1c1b19" href="' + SITE_URL + '/terms">How I work</a>.</p>' +
     brief + _signature()
@@ -996,7 +1315,7 @@ function _quoteEmail(c, b) {
     .concat(b.note ? [b.note, ""] : [])
     .concat(["Here is your quote for " + c.shoot + ".", ""])
     .concat(b.lines.map(function (l) { return "- " + l.label + ": " + _amountText(l) + (l.amount && l.note ? " (" + l.note + ")" : ""); }))
-    .concat(["Total: " + _inr(b.total), "", booking, next, "",
+    .concat(["Total: " + _inr(b.total), TAX_LINE, "", booking, next, "",
       "What's included, delivery and booking terms: " + SITE_URL + "/terms"])
     .concat(c.kind === "brief" && c.details.length ? ["", "Your brief, for reference:", _briefLines(c.p, null), "", "If anything here changes, just reply to this email."] : [])
     .join("\n") + "\n" + _signatureText();
@@ -1014,8 +1333,8 @@ function quotePreview(kind, ref, q) {
   const c = _loadCase(String(kind), String(ref));
   const b = _quoteBuild(c, q);
   const m = _quoteEmail(c, b);
-  return { total: _inr(b.total), advance: _inr(b.advance), balance: _inr(b.balance),
-    validUntil: Utilities.formatDate(b.validUntil, TZ, "d MMM yyyy"), errors: b.errors, subject: m.subject, html: m.html };
+  return { total: _inr(b.total), advance: _inr(b.advance), balance: _inr(b.balance), booked: b.booked,
+    validUntil: _validText(b, false), errors: b.errors, warnings: b.warnings, subject: m.subject, html: m.html };
 }
 
 /** Called by the quote page: send a test to the owner, or the quote to the client in their thread. */
@@ -1038,24 +1357,48 @@ function quoteSend(kind, ref, q, test) {
   const subject = base ? "Re: " + String(base).replace(/^(\s*re:\s*)+/i, "") : m.subject;
   const sent = _send({ to: c.email, subject: subject, html: m.html, text: m.text,
     threadId: info ? c.threadId : "", inReplyTo: info ? info.last : "", references: info ? info.refs : "" });
-  const record = JSON.stringify({ lines: b.lines, advancePct: b.advancePct, validDays: b.validDays, note: b.note, total: b.total });
-  _set(c.found, "Quote sent", new Date());
-  _set(c.found, "Quote total", b.total);
-  _set(c.found, "Quote", record);
-  _set(c.found, "Status", "Quoted");
-  if (!info && sent.threadId) {
-    _setText(c.found, "Thread ID", sent.threadId);
-    _setText(c.found, "Thread subject", subject);
-  }
-  // Keep the enquiry in step: quoted, and due for a follow-up when the quote lapses.
+  // What was quoted, for its reminder: the reminder names this shoot, and stops if the date changes.
+  const record = JSON.stringify({ lines: b.lines, advancePct: b.advancePct, advance: b.advance, validDays: b.validDays,
+    validUntil: b.booked ? "" : b.validUntil, note: b.note, total: b.total, iso: c.iso || "", shoot: c.shoot, booked: b.booked });
+  // The email is out: a sheet problem from here on is reported, never retried as a second email.
+  let warning = "";
   try {
     const enq = c.kind === "enquiry" ? c.found : c.enquiryRef ? _findRow(_openSheet(), "Ref", c.enquiryRef) : null;
-    if (enq) {
-      if (enq !== c.found) { _set(enq, "Status", "Quoted"); _set(enq, "Quote sent", new Date()); _set(enq, "Quote total", b.total); }
-      _set(enq, "Follow-up date", b.validUntil);
+    // A booked lead stays Booked: a revised quote never puts it back to Quoted or sets a reminder.
+    const booked = b.booked;
+    _set(c.found, "Quote sent", new Date());
+    _set(c.found, "Quote total", b.total);
+    _set(c.found, "Quote", record);
+    _set(c.found, "Status", booked ? "Booked" : "Quoted");
+    if (!info && sent.threadId) {
+      _setText(c.found, "Thread ID", sent.threadId);
+      _setText(c.found, "Thread subject", subject);
     }
-  } catch (err) { console.error("enquiry update failed: " + err); }
-  return { ok: true, to: c.email, threaded: !!info, total: _inr(b.total) };
+    // One reminder, in this thread, a couple of days before the quote lapses (see _sendFollowUps);
+    // none for a booked lead, or when the event date can't be read.
+    _setText(c.found, "Valid until", booked ? "" : b.validUntil);
+    _setText(c.found, "Follow-up on", booked || b.dateUnreadable ? "" : _followUpDay(b.today, b.validUntil));
+    _setText(c.found, "Follow-up sent", "");
+    _setText(c.found, "Quote message", sent.id || "");
+    // Keep the enquiry in step: quoted, and on the digest's list the morning after the quote lapses.
+    // Only the newest quote for a lead counts: older ones lose their reminder and their validity.
+    if (enq) {
+      if (enq !== c.found) {
+        const est = String(_get(enq, "Status"));
+        if (booked) { if (est !== "Closed" && est !== "Lost") _set(enq, "Status", "Booked"); }
+        else if (est !== "Booked") _set(enq, "Status", "Quoted");
+        _set(enq, "Quote sent", new Date()); _set(enq, "Quote total", b.total);
+        _setText(enq, "Follow-up on", "");
+        _setText(enq, "Valid until", "");
+      }
+      if (!booked) _set(enq, "Follow-up date", new Date(_addDays(b.validUntil, 1) + "T09:00:00+05:30"));
+    }
+    if (c.enquiryRef) _dropBriefFollowUps(c.enquiryRef, c.kind === "brief" ? c.found.rowNo : 0, true);
+  } catch (err) {
+    console.error("quote bookkeeping failed: " + err);
+    warning = "Sent to " + c.email + ", but the sheet wasn't fully updated (" + _errText(err) + "). Don't send it again: set its Status to Quoted yourself.";
+  }
+  return { ok: true, to: c.email, threaded: !!info, total: _inr(b.total), warning: warning };
 }
 
 /** Page data as JSON that is safe inside a <script> tag. */
@@ -1079,14 +1422,17 @@ function _quotePage(kind, ref) {
     lastSent: sentAt instanceof Date ? Utilities.formatDate(sentAt, TZ, "d MMM yyyy, h:mm a") : String(sentAt || ""),
     lastTotal: last && typeof last.total === "number" ? _inr(last.total) : "",
     start: last && Array.isArray(last.lines) ? last : { lines: d.lines, advancePct: d.advancePct, validDays: d.validDays, note: "" },
+    nextDay: d.prices.nextDay,
+    nextDayLabel: NEXT_DAY_LABEL,
     quick: [
-      { label: "Extra hour", amount: d.prices.extraHour },
+      { chip: "Extra hour", label: _extraLabel(1), amount: d.prices.extraHour },
+    ].concat(d.prices.nextDay > 1 ? [{ chip: "Next-day (\u00D7" + d.prices.nextDay + ")", label: NEXT_DAY_LABEL, amount: 0, note: _nextDayNote(), double: true }] : []).concat([
       { label: "Second photographer", amount: d.prices.second },
       { label: "Group & family portraits", amount: d.prices.groups },
       { label: "Directed portraits", amount: d.prices.directed },
       { label: "Outstation travel and stay", amount: 0, note: "At actual cost" },
       { label: "Discount", amount: -1000 },
-    ],
+    ]),
   };
   const json = _pageJson(data);
   const css = [
@@ -1100,10 +1446,10 @@ function _quotePage(kind, ref) {
     "button.x{border:none;padding:0;font-size:20px;color:#9a948a}button.primary{background:#1c1b19;color:#fff}button:disabled{opacity:.45;cursor:not-allowed}",
     ".chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chips button{font-size:13px;padding:5px 10px}",
     ".row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sum{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:16px}.sum b{font-size:20px}",
-    ".err{color:#b42318;margin:8px 0 0}.ok{color:#1f7a3d}iframe{width:100%;height:640px;border:1px solid #e0dbd1;border-radius:10px;background:#fff}",
+    ".err{color:#b42318;margin:8px 0 0}.warn{color:#8a5a00;margin:8px 0 0}.ok{color:#1f7a3d}iframe{width:100%;height:640px;border:1px solid #e0dbd1;border-radius:10px;background:#fff}",
     ".actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}#status{margin-top:12px;font-weight:600}",
   ].join("");
-  const html = "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\"><style>" + css + "</style></head><body><main id=\"app\"></main>" +
+  const html = "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\"><style>" + css + "</style></head><body><main id=\"app\"></main><p style=\"max-width:760px;margin:0 auto;padding:0 16px 32px;color:#9a948a;font-size:12px\">Script version " + SCRIPT_VERSION + "</p>" +
     "<script>var DATA=" + json + ";(" + _quoteClient.toString() + ")();</script></body></html>";
   return HtmlService.createHtmlOutput(html)
     .setTitle("Quote" + DOT + c.title)
@@ -1117,6 +1463,22 @@ function _quoteClient() {
   var state = { lines: D.start.lines.map(function (l) { return { label: l.label, amount: l.amount, note: l.note || "" }; }),
     advancePct: D.start.advancePct, validDays: D.start.validDays, note: D.start.note || "" };
   var busy = false, timer = null, lastPreview = null;
+  var ND = D.nextDayLabel;
+  // The next-day line is the usual price again (times one less than the multiplier): it follows the
+  // other lines until its amount is typed over.
+  function nextDayAmount() {
+    return Math.round(state.lines.reduce(function (s, l) { return l.label === ND ? s : s + Math.max(0, l.amount); }, 0) * (D.nextDay - 1));
+  }
+  state.lines.forEach(function (l) { if (l.label === ND) l.auto = l.amount === nextDayAmount(); });
+  function syncNextDay() {
+    state.lines.forEach(function (l) {
+      if (l.label !== ND || !l.auto) return;
+      var a = nextDayAmount();
+      if (l.amount === a) return;
+      l.amount = a;
+      if (l.amt && document.activeElement !== l.amt) l.amt.value = String(a);
+    });
+  }
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
@@ -1144,7 +1506,8 @@ function _quoteClient() {
     state.lines.forEach(function (l, i) {
       var label = el("input", { "aria-label": "Line " + (i + 1) + " description", value: l.label, oninput: function (e) { l.label = e.target.value; schedule(); } });
       var amt = el("input", { class: "amt", inputmode: "numeric", "aria-label": "Line " + (i + 1) + " amount in rupees", value: String(l.amount),
-        oninput: function (e) { l.amount = Number(String(e.target.value).replace(/[^\d\-]/g, "")) || 0; schedule(); } });
+        oninput: function (e) { l.amount = Number(String(e.target.value).replace(/[^\d\-]/g, "")) || 0; l.auto = false; schedule(); } });
+      l.amt = amt;
       var x = el("button", { type: "button", class: "x", "aria-label": "Remove line " + (i + 1), text: "\u00D7",
         onclick: function () { state.lines.splice(i, 1); renderLines(); schedule(); } });
       var note = el("input", { class: "note", placeholder: "Small print (optional), e.g. At actual cost", "aria-label": "Line " + (i + 1) + " note", value: l.note,
@@ -1153,6 +1516,7 @@ function _quoteClient() {
     });
   }
   function schedule() {
+    syncNextDay();
     clearTimeout(timer);
     sendBtn.disabled = true;
     testBtn.disabled = true;
@@ -1162,13 +1526,15 @@ function _quoteClient() {
     google.script.run.withSuccessHandler(function (r) {
       lastPreview = r;
       sumBox.textContent = "";
-      [["Total", r.total], ["Advance (" + state.advancePct + "%)", r.advance], ["Balance on the day", r.balance], ["Valid until", r.validUntil]]
+      (r.booked ? [["Total", r.total], ["Already booked", "no new advance or deadline"]]
+        : [["Total", r.total], ["Advance (" + state.advancePct + "%)", r.advance], ["Balance on the day", r.balance], ["Valid until", r.validUntil]])
         .forEach(function (kv, i) {
           sumBox.appendChild(el("span", { text: kv[0] }));
           sumBox.appendChild(i === 0 ? el("b", { id: "total", text: kv[1] }) : el("span", { text: kv[1] }));
         });
       errBox.textContent = "";
       r.errors.forEach(function (m) { errBox.appendChild(el("p", { class: "err", text: m })); });
+      (r.warnings || []).forEach(function (m) { errBox.appendChild(el("p", { class: "warn", text: m })); });
       frame.setAttribute("srcdoc", r.html);
       sendBtn.disabled = busy || r.errors.length > 0;
       testBtn.disabled = busy || r.errors.length > 0;
@@ -1185,8 +1551,8 @@ function _quoteClient() {
     google.script.run.withSuccessHandler(function (r) {
       busy = false;
       if (!r.ok) { status.className = "err"; status.textContent = r.errors.join(" "); preview(); return; }
-      status.className = "ok";
-      status.textContent = r.test ? "Test sent to " + r.to + ". Check your inbox." :
+      status.className = r.warning ? "err" : "ok";
+      status.textContent = r.warning ? r.warning : r.test ? "Test sent to " + r.to + ". Check your inbox." :
         "Quote of " + r.total + " sent to " + r.to + (r.threaded ? ", in the same email thread." : ".");
       preview();
     }).withFailureHandler(function (e) {
@@ -1211,8 +1577,11 @@ function _quoteClient() {
   D.details.forEach(function (kv) { dl.appendChild(el("dt", { text: kv[0] })); dl.appendChild(el("dd", { text: kv[1] })); });
   var chips = el("div", { class: "chips" });
   D.quick.forEach(function (q) {
-    chips.appendChild(el("button", { type: "button", text: "+ " + q.label, onclick: function () {
-      state.lines.push({ label: q.label, amount: q.amount, note: q.note || "" }); renderLines(); schedule(); } }));
+    chips.appendChild(el("button", { type: "button", text: "+ " + (q.chip || q.label), onclick: function () {
+      // One next-day line, worked out from the other lines (schedule() fills in its amount).
+      if (q.double) state.lines = state.lines.filter(function (l) { return l.label !== q.label; });
+      state.lines.push({ label: q.label, amount: q.double ? 0 : q.amount, note: q.note || "", auto: !!q.double });
+      renderLines(); schedule(); } }));
   });
   chips.appendChild(el("button", { type: "button", text: "+ Blank line", onclick: function () {
     state.lines.push({ label: "", amount: 0, note: "" }); renderLines(); schedule(); } }));
@@ -1239,8 +1608,16 @@ function _quoteClient() {
 
 /** What the owner's page offers: the same lists as the brief on the site. */
 const BRIEF_EVENTS = ["Mehendi", "Haldi", "Sangeet", "Engagement", "Wedding", "Reception", "Family function", "Concert / show", "Portraits", "Other"];
-const BRIEF_HOURS = ["1", "2", "3", "4", "6", "8", "Full day"];
+const BRIEF_HOURS = ["3", "4", "5", "6", "8"];
 const BRIEF_BUDGETS = ["\u20B915,000 to \u20B925,000", "\u20B925,000 to \u20B950,000", "\u20B950,000 to \u20B91,00,000", "Above \u20B91,00,000", "Not sure yet"];
+
+/** Hours as one of the brief's choices ("3" to "8"; an older "2" is "3", "Full day" is "8"), or "" when unknown. */
+function _hoursOption(v) {
+  const n = _hoursNum(v);
+  if (!n) return "";
+  for (let i = 0; i < BRIEF_HOURS.length; i++) if (Number(BRIEF_HOURS[i]) >= n) return BRIEF_HOURS[i];
+  return BRIEF_HOURS[BRIEF_HOURS.length - 1];
+}
 
 /** An enquiry's event as one of the brief's: [event, the words for "Other"]. */
 function _briefEventOf(t) {
@@ -1252,9 +1629,24 @@ function _briefEventOf(t) {
   return map[low] ? [map[low], ""] : ["Other", v.slice(0, 80)];
 }
 
-/** A typed date ("18 Oct 2027", "October 18, 2027", "18/10/2027", "2027-10-18") as yyyy-MM-dd, or "". */
+const WEEKDAY_WORDS = "(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)";
+
+/**
+ * A typed date ("18 Oct 2027", "October 18, 2027", "18/10/2027", "2027-10-18", "Mon 18 Oct 2027",
+ * "18th Oct 2027 (Monday)") as yyyy-MM-dd, or "". A weekday that doesn't fit the date makes it unreadable.
+ */
 function _parseLooseDate(v) {
-  const t = String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+  let t = String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+  let wd = "", x = null;
+  if ((x = new RegExp("^" + WEEKDAY_WORDS + "\\.?,? (.+)$").exec(t))) { wd = x[1]; t = x[2]; }
+  else if ((x = new RegExp("^(.+?),? \\(?" + WEEKDAY_WORDS + "\\)?\\.?$").exec(t))) { wd = x[2]; t = x[1]; }
+  const iso = _parseDateOnly(t);
+  if (!iso || !wd) return iso;
+  return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][_isoWeekday(iso)] === wd.slice(0, 3) ? iso : "";
+}
+
+/** The date part of _parseLooseDate, lower-cased, with no weekday. */
+function _parseDateOnly(t) {
   const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   let y = 0, m = 0, d = 0, x = null;
   if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) { y = +x[1]; m = +x[2]; d = +x[3]; }
@@ -1300,8 +1692,9 @@ function _linkClean(raw, today) {
   if (d.event !== "Other") d.eventOther = "";
   if (d.date && !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) errors.push("Pick the date from the calendar, or leave it empty.");
   else if (d.date && d.date < today) errors.push("That date has passed.");
+  else if (d.date && d.date === today) errors.push("Same-day bookings aren't offered: pick tomorrow or later.");
   if (d.startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.startTime)) errors.push("Pick the start time, or leave it empty.");
-  if (BRIEF_HOURS.indexOf(d.hours) < 0) d.hours = "";
+  d.hours = _hoursOption(d.hours);
   if (BRIEF_BUDGETS.indexOf(d.budget) < 0) d.budget = "";
   if (d.mapsUrl) {
     const u = _mapsUrl(d.mapsUrl);
@@ -1408,7 +1801,34 @@ function _linkSave(ref, d, replace) {
     const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
     const typed = _cell(found, "Date", 60);
     const iso = _parseLooseDate(typed);
-    if (!d.date && typed && !(iso && iso >= today)) delete values["Date"];
+    if (!d.date && typed && !(iso && iso > today)) delete values["Date"];
+    // A date given or changed now counts as asked now (for the next-day price and the 16-hour minimum).
+    const given = values["Date"] ? _parseLooseDate(values["Date"]) : "";
+    const replacing = !_samePerson(found, d);
+    if (given && (given !== iso || replacing)) values["Date set"] = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm");
+    // The quotes sent so far were for another date, event or person: their reminders stop (and the
+    // earlier person's quote leaves the row), so nothing automatic goes out about a shoot that changed.
+    const evWas = _briefEventOf(_cell(found, "EventType", 80)), evNow = _briefEventOf(values["EventType"]);
+    const changed = (values["Date"] !== undefined && _parseLooseDate(String(values["Date"])) !== iso) ||
+      (!!evWas[0] && !(evWas[0] === "Other" && !evWas[1]) && evWas.join("|") !== evNow.join("|"));
+    let stopped = false, cleared = false;
+    if (replacing) {
+      cleared = !!_cell(found, "Quote sent", 40);
+      ["Quote sent", "Quote total", "Quote", "Valid until", "Follow-up on", "Follow-up sent", "Quote message"].forEach(function (h) { _setText(found, h, ""); });
+      if (String(_get(found, "Status")) !== "New") _set(found, "Status", "New");
+    } else if (changed && String(_get(found, "Status")) === "Quoted") {
+      stopped = !!_cell(found, "Follow-up on", 40) && !_cell(found, "Follow-up sent", 80);
+      if (stopped) _setText(found, "Follow-up on", "");
+      _setText(found, "Valid until", "");
+    }
+    if (replacing || changed) {
+      // A brief's quote keeps its reminder on the brief's row: switching that off counts too.
+      const dropped = _dropBriefFollowUps(ref, 0, true);
+      if (replacing) {
+        cleared = cleared || dropped;
+        _detachBriefs(ref, Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm"));
+      } else stopped = stopped || dropped;
+    }
     const budget = _cell(found, "Budget", 40);
     if (!d.budget && budget && BRIEF_BUDGETS.indexOf(budget) < 0) delete values["Budget"];
     if (!d.city && _cell(found, "City/Location", 80) && !_typedCity(found)) delete values["City/Location"];
@@ -1423,7 +1843,7 @@ function _linkSave(ref, d, replace) {
       _setText(found, "Thread subject", "");
     }
     Object.keys(values).forEach(function (h) { _setText(found, h, values[h]); });
-    return { found: found, retired: retired };
+    return { found: found, retired: retired, quoteStopped: stopped, quoteCleared: cleared };
   }
   const now = new Date();
   const fresh = _newRef();
@@ -1460,6 +1880,8 @@ function linkSend(ref, raw, mode, replace) {
   if (saved.replace !== undefined) return { ok: false, replace: saved.replace };
   const found = saved.found;
   const retired = !!saved.retired;
+  const stopped = !!saved.quoteStopped;
+  const cleared = !!saved.quoteCleared;
   const fresh = String(_get(found, "Ref"));
   const link = _briefLink(fresh, _cell(found, "Link key", 40));
   const markSent = function () {
@@ -1468,16 +1890,16 @@ function linkSend(ref, raw, mode, replace) {
   };
   if (mode === "copy") {
     markSent();
-    return { ok: true, ref: fresh, name: c.d.name, link: link, retired: retired };
+    return { ok: true, ref: fresh, name: c.d.name, link: link, retired: retired, quoteStopped: stopped, quoteCleared: cleared };
   }
   const m = _linkEmail(c.d, link);
   if (mode === "test") {
     // Saved either way, and the page keeps this lead, so trying again never adds another.
     try { _send({ to: _me(), subject: "[Test] " + m.subject, html: m.html, text: m.text }); } catch (err) {
       console.error("link test failed: " + err);
-      return { ok: false, ref: fresh, name: c.d.name, retired: retired, errors: ["Saved, but the test didn't send: " + _errText(err) + "."] };
+      return { ok: false, ref: fresh, name: c.d.name, retired: retired, quoteStopped: stopped, quoteCleared: cleared, errors: ["Saved, but the test didn't send: " + _errText(err) + "."] };
     }
-    return { ok: true, test: true, to: _me(), ref: fresh, name: c.d.name, link: link, retired: retired };
+    return { ok: true, test: true, to: _me(), ref: fresh, name: c.d.name, link: link, retired: retired, quoteStopped: stopped, quoteCleared: cleared };
   }
   const threadId = String(_get(found, "Thread ID"));
   let info = null;
@@ -1492,7 +1914,7 @@ function linkSend(ref, raw, mode, replace) {
       threadId: info ? threadId : "", inReplyTo: info ? info.last : "", references: info ? info.refs : "" });
   } catch (err) {
     console.error("link send failed: " + err);
-    return { ok: false, ref: fresh, name: c.d.name, retired: retired, errors: ["Saved, but the email didn't send: " + _errText(err) + ". Try again in a minute."] };
+    return { ok: false, ref: fresh, name: c.d.name, retired: retired, quoteStopped: stopped, quoteCleared: cleared, errors: ["Saved, but the email didn't send: " + _errText(err) + ". Try again in a minute."] };
   }
   // The email is out: a sheet problem from here on is reported, never retried as a second email.
   let warning = "";
@@ -1506,7 +1928,7 @@ function linkSend(ref, raw, mode, replace) {
     console.error("link bookkeeping failed: " + err);
     warning = "Sent to " + c.d.email + ", but the sheet wasn't updated (" + _errText(err) + "). Set its Status to \u201CLink sent\u201D yourself.";
   }
-  return { ok: true, to: c.d.email, threaded: !!info, ref: fresh, name: c.d.name, link: link, warning: warning, retired: retired };
+  return { ok: true, to: c.d.email, threaded: !!info, ref: fresh, name: c.d.name, link: link, warning: warning, retired: retired, quoteStopped: stopped, quoteCleared: cleared };
 }
 
 function _errText(err) { return String(err && err.message || err).slice(0, 200); }
@@ -1524,9 +1946,9 @@ function _linkPage(ref) {
   const ev = _briefEventOf(g("EventType", 80));
   const typedDate = g("Date", 60);
   const iso = _parseLooseDate(typedDate);
-  const dateOk = !!iso && iso >= today;
+  const dateOk = !!iso && iso > today;
   const budget = g("Budget", 40);
-  const hours = g("Hours", 20);
+  const hours = _hoursOption(g("Hours", 20));
   const time = g("Start time", 5);
   const ts = f ? _get(f, "Timestamp") : "";
   const data = {
@@ -1541,11 +1963,12 @@ function _linkPage(ref) {
     form: {
       name: g("Name", 100), email: g("Email", 120), phone: g("Phone", 30), event: ev[0], eventOther: ev[1],
       date: dateOk ? iso : "", startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : "",
-      hours: BRIEF_HOURS.indexOf(hours) >= 0 ? hours : "", venue: g("Venue", 200), mapsUrl: g("Maps link", 500),
+      hours: hours, venue: g("Venue", 200), mapsUrl: g("Maps link", 500),
       city: f ? _typedCity(f) : "Chennai", budget: BRIEF_BUDGETS.indexOf(budget) >= 0 ? budget : "",
       notes: g("Message", 2000), note: "",
     },
-    events: BRIEF_EVENTS, hours: BRIEF_HOURS, budgets: BRIEF_BUDGETS,
+    events: BRIEF_EVENTS, hours: BRIEF_HOURS.map(function (h) { return [h, _hoursText(h)]; }), budgets: BRIEF_BUDGETS,
+    tomorrow: _addDays(today, 1), baseHours: _prices().baseHours,
     newUrl: _linkToolLink(""),
     quoteUrl: f ? _quoteLink("enquiry", ref) : "",
   };
@@ -1561,7 +1984,7 @@ function _linkPage(ref) {
     ".actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}#status{margin-top:12px;font-weight:600}.row{display:flex;gap:8px}.row input{flex:1}",
     ".links{display:flex;flex-wrap:wrap;gap:16px;margin-top:6px;font-size:14px}[hidden]{display:none!important}@media (max-width:560px){.grid{grid-template-columns:1fr}}",
   ].join("");
-  const html = "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\"><style>" + css + "</style></head><body><main id=\"app\"></main>" +
+  const html = "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\"><style>" + css + "</style></head><body><main id=\"app\"></main><p style=\"max-width:760px;margin:0 auto;padding:0 16px 32px;color:#9a948a;font-size:12px\">Script version " + SCRIPT_VERSION + "</p>" +
     "<script>var DATA=" + _pageJson(data) + ";(" + _linkClient.toString() + ")();</script></body></html>";
   return HtmlService.createHtmlOutput(html)
     .setTitle("Brief link" + DOT + (f ? data.form.name || "enquiry" : "new lead"))
@@ -1619,7 +2042,10 @@ function _linkClient() {
   function select(key, label, options, hint) {
     var s = el("select", { id: key, name: key });
     s.appendChild(el("option", { value: "", text: "Not known yet" }));
-    options.forEach(function (o) { s.appendChild(el("option", { value: o, text: o })); });
+    options.forEach(function (o) {
+      var pair = Array.isArray(o) ? o : [o, o];
+      s.appendChild(el("option", { value: pair[0], text: pair[1] }));
+    });
     s.value = state[key] || "";
     s.addEventListener("change", function () {
       state[key] = s.value;
@@ -1681,7 +2107,9 @@ function _linkClient() {
       }
       // Saved, even when the email then failed: the page now edits that one lead.
       if (r.ref) saved(r.ref, r.name);
-      var gone = r.retired ? " The link they were sent before has stopped working." : "";
+      var gone = (r.retired ? " The link they were sent before has stopped working." : "") +
+        (r.quoteStopped ? " The earlier quote's reminder is off, as the date or event changed: send a new quote when you're ready." : "") +
+        (r.quoteCleared ? " Their quote is off too, with its reminder." : "");
       if (!r.ok) { status.className = "err"; status.textContent = r.errors.join(" ") + gone; return; }
       linkInput.value = r.link;
       linkBox.hidden = false;
@@ -1689,7 +2117,7 @@ function _linkClient() {
       status.textContent = r.warning ? r.warning : r.test ? "Test sent to " + r.to + ". Its button opens the client's real form, so you can check it." :
         mode === "copy" ? "Saved. Copy the link below and send it to the client." :
         "Sent to " + r.to + (r.threaded ? ", in the same email thread as their enquiry." : ".");
-      if (!r.warning) status.textContent += gone;
+      status.textContent += gone;
       if (mode === "copy") copyLink();
       preview();
     }).withFailureHandler(function (e) {
@@ -1732,10 +2160,10 @@ function _linkClient() {
   ]);
   var event = el("div", { class: "grid" }, [
     select("event", "Event", D.events, ""),
-    input("date", "Date", "date", D.typedDate ? "Their enquiry said \u201C" + D.typedDate + "\u201D." : "", false, { min: D.today }),
+    input("date", "Date", "date", D.typedDate ? "Their enquiry said \u201C" + D.typedDate + "\u201D." : "", false, { min: D.tomorrow }),
     otherRow,
     input("startTime", "Coverage starts at", "time", "", false, {}),
-    select("hours", "Hours of coverage", D.hours, "Used on their form only when the event offers it."),
+    select("hours", "Hours of coverage (" + D.baseHours + " included)", D.hours, "Used on their form only when the event offers it."),
     input("venue", "Venue name and area", "text", "", true, { maxlength: "200" }),
     input("mapsUrl", "Google Maps link", "url", "", true, { maxlength: "500", placeholder: "https://maps.app.goo.gl/\u2026" }),
     input("city", "City", "text", "", false, { maxlength: "80" }),
@@ -1762,22 +2190,53 @@ function _linkClient() {
 
 /* ---------- daily digest ---------- */
 
-/** Run once from the editor to install the 9:00 IST daily trigger. */
+/** Run once from the editor (again after an update) to install the daily triggers: the digest at 9:00 IST, quote reminders at 11:00. */
 function setupTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === "dailyFollowUpDigest") ScriptApp.deleteTrigger(t);
+    const h = t.getHandlerFunction();
+    if (h === "dailyFollowUpDigest" || h === "sendQuoteReminders") ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger("dailyFollowUpDigest")
-    .timeBased()
-    .everyDays(1)
-    .atHour(9)
-    .inTimezone(TZ)
-    .create();
+  ScriptApp.newTrigger("dailyFollowUpDigest").timeBased().everyDays(1).atHour(9).inTimezone(TZ).create();
+  ScriptApp.newTrigger("sendQuoteReminders").timeBased().everyDays(1).atHour(REMINDER_HOUR).inTimezone(TZ).create();
+}
+
+/** The 11:00 trigger: today's quote reminders. The next morning's digest says what went out. */
+function sendQuoteReminders() {
+  _sendFollowUps(new Date());
 }
 
 function dailyFollowUpDigest() {
   const now = new Date();
   const sections = [];
+  let fu = null;
+  let installed = false;
+  try {
+    // Without the 11:00 trigger (setupTriggers not run since the update), it's set up now, so today's
+    // reminders still wait until 11:00. Only if that fails do they go out now instead.
+    if (_triggerOn("sendQuoteReminders") === false) {
+      try {
+        ScriptApp.newTrigger("sendQuoteReminders").timeBased().everyDays(1).atHour(REMINDER_HOUR).inTimezone(TZ).create();
+        installed = true;
+      } catch (err) {
+        console.error("setting up the reminder trigger failed: " + err);
+        fu = _sendFollowUps(now);
+        if (fu.sent.length) sections.push("Quote reminders sent this morning, each in the client's quote thread:\n\n" + fu.sent.join("\n"));
+        if (fu.skipped.length) sections.push("Quote reminders not sent:\n\n" + fu.skipped.join("\n"));
+      }
+    }
+    const q = _quoteDigest(now, !fu);
+    if (q.due.length && !fu) sections.push("Quote reminders going out at " + REMINDER_HOUR + ":00 today, each in the client's quote thread, unless they reply before then:\n\n" + q.due.join("\n") +
+      "\n\nTo stop one, change its Status from Quoted (to Booked, Closed or Lost), or clear its \"Follow-up on\" cell. The WhatsApp link is for a nudge of your own.");
+    if (q.wont.length && !fu) sections.push("Quote reminders due today that won't go out (follow up yourself if the quote is still open):\n\n" + q.wont.join("\n"));
+    if (q.sent.length) sections.push("Quote reminders sent yesterday:\n\n" + q.sent.join("\n"));
+    if (q.skipped.length) sections.push("Quote reminders not sent yesterday:\n\n" + q.skipped.join("\n"));
+    if (q.lapsing.length) sections.push("Quotes that lapse today or tomorrow (a WhatsApp nudge helps):\n\n" + q.lapsing.join("\n"));
+    if (q.bad.length) sections.push("Quote dates that can't be read (write them like " + Utilities.formatDate(now, TZ, "yyyy-MM-dd") + ", or the reminder won't go):\n\n" + q.bad.join("\n"));
+    if (installed) sections.push("The " + REMINDER_HOUR + ":00 reminder run was missing (setupTriggers hadn't been run since the update), so it was set up this morning.");
+  } catch (err) {
+    console.error("digest quotes failed: " + err);
+    sections.push("The quote reminders couldn't be checked this morning: " + _errText(err));
+  }
   const sheet = _openSheet();
   const last = sheet.getLastRow();
   if (last >= 2) {
@@ -1787,6 +2246,10 @@ function dailyFollowUpDigest() {
     data.forEach(function (r) {
       const type = String(r[idx["Type"]] || "");
       if (type && type !== "enquiry") return;
+      // Booked or lost through one of its briefs: not a lead to chase.
+      let stop = "";
+      try { stop = _briefStop(String(r[idx["Ref"]] || ""), 0); } catch (err) { console.error("brief status lookup failed: " + err); }
+      if (stop) return;
       const status = String(r[idx["Status"]] || "");
       const fu = r[idx["Follow-up date"]];
       const isNew = status === "New";
@@ -1800,7 +2263,7 @@ function dailyFollowUpDigest() {
         const phone = r[idx["Phone"]];
         const wa = phone ? DOT + _waLink(phone, "Hi " + String(r[idx["Name"]] || "").split(" ")[0] + ", this is Ganesh Partheeban, following up on your enquiry.") : "";
         return "- " + (r[idx["Name"]] || "?") + DOT + (r[idx["EventType"]] || "") + DOT +
-          (r[idx["Date"]] || "no date") + DOT + (r[idx["City/Location"]] || "") +
+          _digestDate(r[idx["Date"]], now) + DOT + (r[idx["City/Location"]] || "") +
           DOT + r[idx["Status"]] + DOT + "received " + when + DOT + (r[idx["Email"]] || "") + wa;
       }).join("\n") + "\n\nUpdate the Status column (Contacted, Quoted, Booked, Closed, Lost) to take a lead off this list.");
     }
@@ -1817,14 +2280,337 @@ function dailyFollowUpDigest() {
       if (waiting.length) {
         sections.push("Briefs waiting for a quote:\n\n" + waiting.map(function (r) {
           const nolink = String(r[bi["Status"]] || "") === "No link" ? " (came without a link: check it's genuine)" : "";
-          return "- " + r[bi["Ref"]] + nolink + "\n  " + _quoteLink("brief", String(r[bi["Ref"]]));
+          return "- " + r[bi["Ref"]] + _soonTag(r[bi["Date"]], now) + nolink + "\n  " + _quoteLink("brief", String(r[bi["Ref"]]));
         }).join("\n"));
       }
     }
   } catch (err) { console.error("digest briefs failed: " + err); }
   if (!sections.length) return;
   sections.push("Send a brief link to a new lead (from WhatsApp or a call): " + _linkToolLink(""));
-  MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Follow-up digest" + DOT + "leads and briefs waiting", sections.join("\n\n"));
+  MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Follow-up digest" + DOT + "leads, briefs and quotes", sections.join("\n\n"));
+}
+
+/**
+ * The quotes part of the digest, from both sheets: reminders due today (still to go out at 11:00),
+ * yesterday's reminders (sent or not, when `yesterday`), and quotes that lapse today or tomorrow.
+ */
+function _quoteDigest(now, yesterday) {
+  const today = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
+  const tomorrow = _addDays(today, 1);
+  const prev = _addDays(today, -1);
+  const out = { due: [], wont: [], sent: [], skipped: [], lapsing: [], bad: [] };
+  [["brief", _openBriefSheet], ["enquiry", _openSheet]].forEach(function (kind) {
+    const sheet = kind[1]();
+    const last = sheet.getLastRow();
+    const idx = _headerIndex(sheet);
+    if (last < 2 || idx["Follow-up on"] === undefined) return;
+    sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues().forEach(function (row, i) {
+      const found = { sheet: sheet, idx: idx, rowNo: i + 2, row: row };
+      const ref = String(_get(found, "Ref"));
+      const name = _cell(found, "Name", 100) || "?";
+      const who = "- " + name + DOT + (kind[0] === "brief" ? ref : _cell(found, "EventType", 80) || "enquiry");
+      const mark = _cell(found, "Follow-up sent", 200);
+      if (yesterday && mark.indexOf(prev) === 0) out.sent.push(who);
+      else if (yesterday && mark.indexOf("Not sent (" + prev + ")") === 0) out.skipped.push(who + DOT + mark.replace(/^Not sent \(\d{4}-\d{2}-\d{2}\): /, ""));
+      if (String(_get(found, "Status")) !== "Quoted") return;
+      // Dates typed by hand ("18/12/2026") are read as dates; one that can't be read is listed to fix.
+      const until = _dayCell(found, "Valid until");
+      const day = _dayCell(found, "Follow-up on");
+      if (until === "?" || day === "?") {
+        const h = day === "?" ? "Follow-up on" : "Valid until";
+        out.bad.push(who + DOT + "its \"" + h + "\" (" + _cell(found, h, 40) + ")");
+        return;
+      }
+      const nudge = _waLink(_cell(found, "Phone", 30), "Hi " + _firstName(name) + ", this is Ganesh Partheeban. Just checking in on the quote I sent" +
+        (until ? "; it's valid until " + _dayText(until) : "") + ". Happy to answer any questions.");
+      // The 11:00 run's checks, the email thread's included, so the digest only promises what will go.
+      if (day && !mark && day <= today && until >= today) {
+        let k = null, note = "";
+        try { k = _reminderCheck(kind[0], ref, found, today); } catch (err) { k = { skip: "it couldn't be checked (" + _errText(err) + ")" }; }
+        if (!k.skip) {
+          try { const g = _threadCheck(found); if (g.skip) k = g; } catch (err) { note = DOT + "its email thread couldn't be read just now (the 11:00 run checks again)"; }
+        }
+        if (k.skip) out.wont.push(who + DOT + k.skip + (nudge ? DOT + nudge : ""));
+        else out.due.push(who + note + (nudge ? DOT + nudge : ""));
+      } else if (until === today || until === tomorrow) {
+        let stop = "";
+        try { stop = _leadStop(kind[0], found); } catch (err) { console.error("lead status lookup failed: " + err); }
+        if (!stop) out.lapsing.push(who + DOT + "valid until " + (until === today ? "today" : "tomorrow") + (nudge ? DOT + nudge : ""));
+      }
+    });
+  });
+  return out;
+}
+
+/** " (TOMORROW)", " (in 3 days)" and so on for a date under a week away; "" otherwise. */
+function _soonTag(v, now) {
+  const raw = v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd") : String(v || "").trim();
+  const d = _daysAway(_parseLooseDate(raw), now);
+  if (!isFinite(d) || d >= SHORT_NOTICE_DAYS) return "";
+  return d < 0 ? " (passed)" : d === 0 ? " (TODAY)" : d === 1 ? " (TOMORROW)" : " (in " + d + " days)";
+}
+
+/** A lead's date for the digest: "Sat 19 Dec 2026 (in 3 days)", or what they typed. */
+function _digestDate(v, now) {
+  const raw = v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd") : String(v || "").trim();
+  const iso = _parseLooseDate(raw);
+  return iso ? _dayText(iso) + _soonTag(iso, now) : raw || "no date";
+}
+
+/* ---------- quote reminders ---------- */
+
+/**
+ * The day a quote's one reminder goes out: FOLLOW_UP_DAYS_BEFORE days before it lapses, moved from a
+ * Sunday to the Monday. None ("") when the quote is valid for 3 days or less: the digest lists
+ * those the day before they lapse, for a call or a WhatsApp instead.
+ */
+function _followUpDay(sentIso, untilIso) {
+  if (_isoDiff(sentIso, untilIso) <= 3) return "";
+  let day = _addDays(untilIso, -FOLLOW_UP_DAYS_BEFORE);
+  if (_isoWeekday(day) === 0) day = _addDays(day, 1);
+  return day < untilIso ? day : "";
+}
+
+/** Days from one yyyy-MM-dd date to another. */
+function _isoDiff(a, b) {
+  const x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(a));
+  const y = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(b));
+  return Math.round((Date.UTC(+y[1], +y[2] - 1, +y[3]) - Date.UTC(+x[1], +x[2] - 1, +x[3])) / 86400000);
+}
+
+/** 0 for a Sunday, 6 for a Saturday. */
+function _isoWeekday(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay();
+}
+
+/**
+ * The other quoted briefs of the enquiry `enqRef` stop counting. A newer quote was sent (`replaced`:
+ * their validity is cleared too, so the digest stops listing them as lapsing), or a new brief came
+ * in (their reminder waits for the next quote). `keepRow` is the brief row being quoted now.
+ */
+function _dropBriefFollowUps(enqRef, keepRow, replaced) {
+  const sheet = _openBriefSheet();
+  const idx = _headerIndex(sheet);
+  const last = sheet.getLastRow();
+  let dropped = false;
+  if (!enqRef || last < 2 || idx["Enquiry ref"] === undefined || idx["Follow-up on"] === undefined) return dropped;
+  sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues().forEach(function (row, i) {
+    const found = { sheet: sheet, idx: idx, rowNo: i + 2, row: row };
+    if (found.rowNo === keepRow || String(_get(found, "Enquiry ref")) !== enqRef || String(_get(found, "Status")) !== "Quoted") return;
+    if (_cell(found, "Follow-up on", 40) && !_cell(found, "Follow-up sent", 80)) { _setText(found, "Follow-up on", ""); dropped = true; }
+    if (replaced && _cell(found, "Valid until", 40)) _setText(found, "Valid until", "");
+  });
+  return dropped;
+}
+
+/**
+ * Someone else took over the lead `enqRef`, so its briefs so far were the earlier person's: they leave
+ * the lead (their Enquiry ref gets " (replaced <when>)") and no longer count for its first-asked dates,
+ * its Booked or Lost status, or its quotes. They stay together, so one can still be quoted on its own.
+ */
+function _detachBriefs(enqRef, when) {
+  const sheet = _openBriefSheet();
+  const idx = _headerIndex(sheet);
+  const last = sheet.getLastRow();
+  if (!enqRef || last < 2 || idx["Enquiry ref"] === undefined) return;
+  sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues().forEach(function (row, i) {
+    const found = { sheet: sheet, idx: idx, rowNo: i + 2, row: row };
+    if (String(_get(found, "Enquiry ref")) === enqRef) _setText(found, "Enquiry ref", enqRef + " (replaced " + when + ")");
+  });
+}
+
+/**
+ * "Booked" or "Lost" when a brief of the enquiry `enqRef` (the row `skipRow` aside) says so, Booked
+ * first; "" otherwise. These end the whole lead. "Closed" on a brief is housekeeping (a wrong or
+ * replaced brief), so it doesn't.
+ */
+function _briefStop(enqRef, skipRow) {
+  const sheet = _openBriefSheet();
+  const idx = _headerIndex(sheet);
+  const last = sheet.getLastRow();
+  if (!enqRef || last < 2 || idx["Enquiry ref"] === undefined || idx["Status"] === undefined) return "";
+  let lost = "";
+  const rows = sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (i + 2 === skipRow || String(rows[i][idx["Enquiry ref"]]) !== enqRef) continue;
+    const st = String(rows[i][idx["Status"]]);
+    if (st === "Booked") return st;
+    if (st === "Lost") lost = st;
+  }
+  return lost;
+}
+
+/** True when the lead of the case `c` is booked: its row, its enquiry or any brief of that enquiry says Booked. */
+function _leadBooked(c) {
+  if (String(_get(c.found, "Status")) === "Booked") return true;
+  if (c.kind === "brief" && c.enquiryRef) {
+    let enq = null;
+    try { enq = _findRow(_openSheet(), "Ref", c.enquiryRef); } catch (err) { console.error("enquiry lookup failed: " + err); }
+    if (enq && String(_get(enq, "Status")) === "Booked") return true;
+  }
+  return _briefStop(c.enquiryRef, c.kind === "brief" ? c.found.rowNo : 0) === "Booked";
+}
+
+/**
+ * Why the lead of a quoted row (`kind`, `found`) is no longer open: its enquiry (for a brief) isn't
+ * Quoted, or a brief of the lead is Booked or Lost; "" while it's open.
+ */
+function _leadStop(kind, found) {
+  const enqRef = kind === "brief" ? String(_get(found, "Enquiry ref")) : String(_get(found, "Ref"));
+  if (kind === "brief" && enqRef) {
+    const enq = _findRow(_openSheet(), "Ref", enqRef);
+    const st = enq ? String(_get(enq, "Status")) : "Quoted";
+    if (st !== "Quoted") return "the enquiry's Status is " + (st || "empty") + ", not Quoted";
+  }
+  const st = _briefStop(enqRef, kind === "brief" ? found.rowNo : 0);
+  return st ? (kind === "brief" ? "another brief" : "a brief") + " of this lead is " + st : "";
+}
+
+/** A date cell the owner may have retyped ("2026-12-18", "18/12/2026") as yyyy-MM-dd: "" when empty, "?" when it can't be read. */
+function _dayCell(found, h) {
+  const t = _cell(found, h, 40);
+  return t ? _parseLooseDate(t) || "?" : "";
+}
+
+/** Mark a sent reminder, trying once more after a moment; false when the sheet won't take it. */
+function _markSent(found, stamp) {
+  for (let i = 0; i < 2; i++) {
+    try { _setText(found, "Follow-up sent", stamp); return true; } catch (err) {
+      console.error("marking a sent reminder failed: " + err);
+      if (i === 0 && typeof Utilities.sleep === "function") Utilities.sleep(2000);
+    }
+  }
+  return false;
+}
+
+/** The address in a To header ("Asha <asha@example.com>", or a bare address). */
+function _addressOf(t) {
+  const m = /<([^<>\s]+@[^<>\s]+)>/.exec(String(t || ""));
+  return (m ? m[1] : String(t || "")).trim();
+}
+
+/**
+ * Send today's quote reminders: one per quote, in the quote's own thread, to the address the quote
+ * went to, and only while nothing has happened since. The row (and, for a brief, its enquiry)
+ * still says Quoted, the quote is still the last email in its thread, and neither the quote nor
+ * the event has passed. One that's no longer wanted is marked "Not sent: ..." and never tried again.
+ * Returns lines for a report: { sent, skipped }.
+ */
+function _sendFollowUps(now) {
+  const today = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
+  const out = { sent: [], skipped: [] };
+  let room = 15;
+  [["brief", _openBriefSheet], ["enquiry", _openSheet]].forEach(function (kind) {
+    let sheet;
+    try { sheet = kind[1](); } catch (err) { out.skipped.push("- The " + kind[0] + " sheet couldn't be read: " + _errText(err)); return; }
+    const last = sheet.getLastRow();
+    const idx = _headerIndex(sheet);
+    if (last < 2 || idx["Follow-up on"] === undefined) return;
+    sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues().forEach(function (row, i) {
+      const found = { sheet: sheet, idx: idx, rowNo: i + 2, row: row };
+      // One row's trouble never stops the others.
+      try {
+        const day = _dayCell(found, "Follow-up on");
+        if (!day || day === "?" || _cell(found, "Follow-up sent", 80) || String(_get(found, "Status")) !== "Quoted") return;
+        const ref = String(_get(found, "Ref"));
+        const who = "- " + (_cell(found, "Name", 100) || "?") + DOT + (kind[0] === "brief" ? ref : _cell(found, "EventType", 80) || "enquiry");
+        if (day > today || room <= 0) return;
+        room--;
+        let r;
+        try { r = _followUpOne(kind[0], ref, found, today); } catch (err) {
+          console.error("quote reminder failed: " + err);
+          r = { skip: "it failed (" + _errText(err) + "), so it tries again tomorrow", final: false };
+        }
+        if (r.sent) {
+          const stamp = Utilities.formatDate(now, TZ, "yyyy-MM-dd HH:mm");
+          if (_markSent(found, stamp)) out.sent.push(who + DOT + "to " + r.to);
+          else {
+            // Unmarked, tomorrow's run would report it as "the thread has moved on": the owner marks it.
+            out.sent.push(who + DOT + "to " + r.to + " (its row couldn't be marked)");
+            try {
+              MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Quote reminder sent, but not marked in the sheet",
+                "A quote reminder went to " + r.to + " (" + who.slice(2) + "), but the sheet couldn't be updated.\n\n" +
+                "Type " + stamp + " in that row's \"Follow-up sent\" cell, so it isn't reported as not sent.");
+            } catch (err) { console.error("telling the owner failed: " + err); }
+          }
+        } else {
+          if (r.final) _setText(found, "Follow-up sent", "Not sent (" + today + "): " + r.skip);
+          out.skipped.push(who + DOT + r.skip);
+        }
+      } catch (err) {
+        console.error("quote reminder row failed: " + err);
+        out.skipped.push("- Row " + (i + 2) + " of the " + kind[0] + " sheet: " + _errText(err));
+      }
+    });
+  });
+  return out;
+}
+
+/**
+ * Whether a due reminder can go, from the sheets alone (no Gmail call): { c, rec, until }, or
+ * { skip: why, final } (final: don't try again). The 9:00 digest asks this too.
+ */
+function _reminderCheck(kind, ref, found, today) {
+  const until = _dayCell(found, "Valid until");
+  if (until === "?") return { skip: "its \"Valid until\" (" + _cell(found, "Valid until", 40) + ") isn't a date", final: true };
+  if (!until) return { skip: "it has no \"Valid until\" date", final: true };
+  if (until < today) return { skip: "the quote has lapsed", final: true };
+  const c = _loadCase(kind, ref);
+  if (c.iso && c.iso <= today) return { skip: "the event is today or has passed", final: true };
+  if (!c.iso && _datedText(c.date)) return { skip: "the event date (" + _datedText(c.date) + ") can't be read, so follow up yourself", final: true };
+  let rec = null;
+  try { rec = JSON.parse(String(_get(found, "Quote") || "null")); } catch (err) { rec = null; }
+  if (!rec || typeof rec.total !== "number") return { skip: "the quote's details are missing", final: true };
+  if (typeof rec.iso === "string" && rec.iso !== (c.iso || "")) return { skip: "the event date has changed since the quote, so send a new quote or follow up yourself", final: true };
+  if (rec.booked) return { skip: "the quote went to a booked lead", final: true };
+  const stop = _leadStop(kind, found);
+  if (stop) return { skip: stop, final: true };
+  if (!_cell(found, "Thread ID", 200) || !_cell(found, "Quote message", 200) || typeof Gmail === "undefined") return { skip: "there's no email thread to check, so follow up yourself", final: true };
+  return { c: c, rec: rec, until: until };
+}
+
+/** The quote's email thread, as the reminder needs it: { info, to }, or { skip: why, final }. Throws when Gmail can't read it. */
+function _threadCheck(found) {
+  const info = _threadInfo(_cell(found, "Thread ID", 200));
+  if (info.lastId !== _cell(found, "Quote message", 200)) return { skip: "the thread has moved on since the quote (a reply, or another email)", final: true };
+  if (info.lastLabels.indexOf("TRASH") >= 0) return { skip: "the quote email is in the bin", final: true };
+  const to = _addressOf(info.lastTo);
+  if (!_validEmail(to)) return { skip: "the quote email has no address to write to", final: true };
+  return { info: info, to: to };
+}
+
+/** One reminder: { sent, to }, or { skip: why, final } (final: don't try again). */
+function _followUpOne(kind, ref, found, today) {
+  const k = _reminderCheck(kind, ref, found, today);
+  if (k.skip) return k;
+  const c = k.c, rec = k.rec, until = k.until;
+  const threadId = _cell(found, "Thread ID", 200);
+  const g = _threadCheck(found);
+  if (g.skip) return g;
+  const info = g.info, to = g.to;
+  const m = _followUpEmail(c, rec, until, today);
+  _send({ to: to, subject: "Re: " + String(info.subject || m.subject).replace(/^(\s*re:\s*)+/i, ""), html: m.html, text: m.text,
+    threadId: threadId, inReplyTo: info.last, references: info.refs });
+  return { sent: true, to: to };
+}
+
+/** The reminder itself: short and warm, with the deadline, the advance and how to go ahead or change things. */
+function _followUpEmail(c, rec, untilIso, today) {
+  const first = _firstName(c.name);
+  const until = untilIso === today ? "the end of today" : _dayText(untilIso);
+  const pct = Number(rec.advancePct) || 0;
+  const advance = typeof rec.advance === "number" ? rec.advance : Math.round(rec.total * pct / 100 / 100) * 100;
+  const pay = String(_cfg("PAYMENT_DETAILS") || "").trim();
+  const p1 = "A quick reminder that the quote I sent for " + (rec.shoot || c.shoot) + " (" + _inr(rec.total) + ") is valid until " + until +
+    "; after that, I can't promise the date will still be free." +
+    (pct ? " To hold the date, the advance is " + _inr(advance) + " (" + pct + "%), and the balance is due on the event day." : "");
+  const p2 = "If you'd like to go ahead, or want anything in the quote changed, just reply to this email, or call or WhatsApp me on " + OWNER_PHONE + ".";
+  const p3 = "If you've already confirmed with me on WhatsApp or a call, or have decided to go another way, please ignore this. Either way, thank you for considering me.";
+  const html = _mailHtml("<p>Hi " + _esc(first) + ",</p><p>" + _esc(p1) + "</p>" + (pay ? "<p>Payment details: " + _esc(pay) + "</p>" : "") +
+    "<p>" + _esc(p2) + "</p><p>" + _esc(p3) + "</p>" + _signature());
+  const text = ["Hi " + first + ",", "", p1, ""].concat(pay ? ["Payment details: " + pay, ""] : []).concat([p2, "", p3]).join("\n") + "\n" + _signatureText();
+  return { subject: "Your quote" + DOT + c.title + DOT + BRAND, html: html, text: text };
 }
 
 function _json(payload) {
