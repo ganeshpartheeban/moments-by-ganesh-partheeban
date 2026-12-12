@@ -17,7 +17,8 @@ Drop-in replacement for the existing Google Apps Script behind the site forms.
 
 ## Behaviour
 
-- Types: `enquiry` (booking form), `notify` (videography notify), `testimonial` (About). Older payloads without `type` are inferred from `eventType`.
+- Types: `enquiry` (booking form), `notify` (videography notify), `testimonial` (About), `brief` (the `/brief` questionnaire). Older payloads without `type` are inferred from `eventType`.
+- A `brief` goes to its own `Briefs` tab (one column per answer, plus Status, Quote sent and Owner notes), the owner gets every answer by email with a prefilled WhatsApp link, and the client gets the same answers back as their copy. Both emails carry the reference (`MB-yymmdd-xxxx`) the form generated. Adding `brief` needs this file pasted into the script and a new version deployed (step 4 above).
 - Appends to the `Enquiries` tab. If the header row is from the older script, missing columns are appended on the right; existing columns and data are untouched (legacy names Location/IPLocation/UserAgent/Source are mapped to the new columns).
 - Status is set to `New`, Follow-up date to now + 1 day.
 - Owner email includes a prefilled WhatsApp click-to-chat link when a phone is present. Reply-To is the client for enquiries.

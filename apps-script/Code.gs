@@ -1,8 +1,9 @@
 /**
  * Moments by Ganesh · enquiry intake (Google Apps Script Web App).
- * Drop-in replacement for the existing script. Handles enquiry, notify and
- * testimonial submissions; logs to the "Enquiries" sheet; emails the owner;
- * auto-replies to clients; sends a daily follow-up digest.
+ * Drop-in replacement for the existing script. Handles enquiry, notify,
+ * testimonial and brief submissions; logs enquiries to the "Enquiries" sheet
+ * and shoot briefs to the "Briefs" sheet; emails the owner; auto-replies to
+ * clients (a brief is copied to the client in full); sends a daily digest.
  *
  * Script Properties (Project Settings > Script properties) override the
  * constants below, so secrets need not live in the code:
@@ -47,6 +48,7 @@ function doPost(e) {
 
     const type = _resolveType(p);
     const now = new Date();
+    if (type === "brief") return _handleBrief(p, now);
     const followUp = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const sheet = _openSheet();
     const idx = _headerIndex(sheet);
@@ -96,7 +98,7 @@ function doPost(e) {
 /** Explicit p.type wins; otherwise infer from the payloads the site sends today. */
 function _resolveType(p) {
   const t = String(p.type || "").toLowerCase();
-  if (t === "enquiry" || t === "notify" || t === "testimonial") return t;
+  if (t === "enquiry" || t === "notify" || t === "testimonial" || t === "brief") return t;
   const et = String(p.eventType || "");
   if (/testimonial/i.test(et)) return "testimonial";
   if (/\(notify\)/i.test(et)) return "notify";
@@ -214,6 +216,98 @@ function _autoReply(p) {
     name: OWNER_NAME,
     replyTo: _cfg("NOTIFY_EMAIL"),
   });
+}
+
+/* ---------- shoot brief (/brief on the site) ---------- */
+
+const BRIEF_SHEET = "Briefs";
+/** Column header, form field, label used in both emails. */
+const BRIEF_FIELDS = [
+  ["Name", "name", "Name"],
+  ["Email", "email", "Email"],
+  ["Phone", "phone", "WhatsApp"],
+  ["Event", "eventType", "Event"],
+  ["Event (other)", "eventOther", "Event, if other"],
+  ["Date", "date", "Date"],
+  ["Start time", "startTime", "Coverage starts"],
+  ["Hours", "hours", "Hours of coverage"],
+  ["Venue", "venue", "Venue"],
+  ["Maps link", "mapsUrl", "Google Maps"],
+  ["City", "city", "City"],
+  ["Setting", "setting", "Setting"],
+  ["Guests", "guests", "Guests"],
+  ["Focus", "focus", "Focus"],
+  ["Add-ons", "addons", "Add-ons (change the price)"],
+  ["Add-on details", "addonOther", "Add-on details"],
+  ["Not to photograph", "noPhoto", "Not to photograph"],
+  ["Private event", "privateEvent", "Keep out of portfolio"],
+  ["Must-haves", "mustHaves", "Must-haves"],
+  ["Day contact", "contactName", "Point of contact on the day"],
+  ["Day contact phone", "contactPhone", "Their number"],
+  ["Notes", "notes", "Anything else"],
+  ["Agreed terms", "agree", "Read the terms"],
+];
+const BRIEF_HEADERS = ["Timestamp", "Ref", "Status"]
+  .concat(BRIEF_FIELDS.map(function (f) { return f[0]; }))
+  .concat(["Source page", "Locale", "UTM source", "UTM medium", "UTM campaign", "User agent", "Quote sent", "Owner notes"]);
+
+function _handleBrief(p, now) {
+  const ref = String(p.briefRef || "").slice(0, 24) || ("MB-" + Utilities.formatDate(now, TZ, "yyMMdd"));
+  const sheet = _openBriefSheet();
+  const idx = _headerIndex(sheet);
+  const values = { "Timestamp": now, "Ref": ref, "Status": "New", "Source page": p.page, "Locale": p.locale,
+    "UTM source": p.utm_source, "UTM medium": p.utm_medium, "UTM campaign": p.utm_campaign, "User agent": p.userAgent, "Quote sent": "", "Owner notes": "" };
+  BRIEF_FIELDS.forEach(function (f) { values[f[0]] = p[f[1]]; });
+  const row = new Array(sheet.getLastColumn()).fill("");
+  Object.keys(values).forEach(function (h) { if (idx[h] !== undefined) row[idx[h]] = values[h] || ""; });
+  sheet.appendRow(row);
+
+  const body = _briefLines(p, ref, now);
+  const who = (p.name || "anon") + (p.eventType ? " · " + p.eventType : "") + (p.date ? " · " + p.date : "");
+  try {
+    const wa = _waLink(p.phone, "Hi " + String(p.name || "there").split(" ")[0] + ", this is Ganesh. I have your brief " + ref + " and I'm putting the quote together.");
+    MailApp.sendEmail(_cfg("NOTIFY_EMAIL"), "Shoot brief " + ref + " · " + who, body + (wa ? "\n\nWhatsApp the client: " + wa : ""),
+      p.email ? { replyTo: p.email } : {});
+  } catch (err) { console.error("brief notify failed: " + err); }
+  const email = String(p.email || "").trim();
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    try {
+      const first = String(p.name || "").split(" ")[0] || "there";
+      MailApp.sendEmail(email, "Your shoot brief " + ref + " · Moments by Ganesh",
+        ["Hi " + first + ",", "", "This is the brief we'll work from. I'll reply with a quote within a day.",
+         "If anything changes, reply to this email and quote the reference.", "", body, "",
+         "Terms & how I work: " + SITE_URL + "/terms", "", "Warmly,", OWNER_NAME, SITE_URL].join("\n"),
+        { name: OWNER_NAME, replyTo: _cfg("NOTIFY_EMAIL") });
+    } catch (err) { console.error("brief copy failed: " + err); }
+  }
+  return _json({ ok: true, ref: ref });
+}
+
+/** The answers, one per line, identical in the owner's and the client's email. */
+function _briefLines(p, ref, when) {
+  const lines = ["Reference: " + ref, "Received: " + Utilities.formatDate(when, TZ, "d MMM yyyy, h:mm a") + " IST", ""];
+  BRIEF_FIELDS.forEach(function (f) {
+    const v = String(p[f[1]] || "").trim();
+    if (!v) return;
+    lines.push(v.indexOf("\n") >= 0 ? f[2] + ":\n  " + v.split("\n").join("\n  ") : f[2] + ": " + v);
+  });
+  return lines.join("\n");
+}
+
+function _openBriefSheet() {
+  const ss = SpreadsheetApp.openById(_cfg("SHEET_ID"));
+  let sheet = ss.getSheetByName(BRIEF_SHEET);
+  if (!sheet) sheet = ss.insertSheet(BRIEF_SHEET);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, BRIEF_HEADERS.length).setValues([BRIEF_HEADERS]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  const lastCol = sheet.getLastColumn();
+  const existing = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const missing = BRIEF_HEADERS.filter(function (h) { return existing.indexOf(h) < 0; });
+  if (missing.length) sheet.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
+  return sheet;
 }
 
 /* ---------- daily digest ---------- */

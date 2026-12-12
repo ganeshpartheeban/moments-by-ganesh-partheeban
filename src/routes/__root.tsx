@@ -485,6 +485,8 @@ const FOOTER_INDEX_BY_PATH: Record<string, { num: string; key: string }> = {
   "/contact": { num: "04", key: "footer.idx.contact" },
   "/press": { num: "05", key: "footer.idx.press" },
   "/stories": { num: "07", key: "footer.idx.stories" },
+  "/terms": { num: "08", key: "footer.idx.terms" },
+  "/brief": { num: "09", key: "footer.idx.brief" },
 };
 
 function footerIndexFor(
@@ -639,7 +641,17 @@ function SiteFooter() {
           </ul>
         </div>
         <div className="mt-8 flex flex-col gap-3 border-t border-border pt-6 text-xs text-muted-foreground sm:mt-16 sm:pt-8 md:flex-row md:items-center md:justify-between">
-          <p>© {new Date().getFullYear()} {t("footer.copyright.suffix")}</p>
+          <p>
+            © {new Date().getFullYear()} {t("footer.copyright.suffix")}
+            <span className="mx-2 text-accent">·</span>
+            <Link to="/terms" className="border-b border-transparent transition-colors hover:border-accent hover:text-accent">
+              {t("footer.terms")}
+            </Link>
+            <span className="mx-2 text-accent">·</span>
+            <Link to="/brief" className="border-b border-transparent transition-colors hover:border-accent hover:text-accent">
+              {t("footer.brief")}
+            </Link>
+          </p>
           <LanguageToggle variant="footer" />
           <p className="inline-flex flex-wrap items-center gap-x-2 font-mono-label">
             {t("footer.byline.l1")}

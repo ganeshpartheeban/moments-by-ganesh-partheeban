@@ -10,11 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TvFeedDotjsonRouteImport } from './routes/tv-feed[.]json'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as StoriesRouteImport } from './routes/stories'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as PressRouteImport } from './routes/press'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as BriefRouteImport } from './routes/brief'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as WorkSlugRouteImport } from './routes/work.$slug'
@@ -26,6 +28,11 @@ import { Route as StoriesMediaFileRouteImport } from './routes/stories_.media.$f
 const TvFeedDotjsonRoute = TvFeedDotjsonRouteImport.update({
   id: '/tv-feed.json',
   path: '/tv-feed.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StoriesRoute = StoriesRouteImport.update({
@@ -51,6 +58,11 @@ const PressRoute = PressRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BriefRoute = BriefRouteImport.update({
+  id: '/brief',
+  path: '/brief',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AboutRoute = AboutRouteImport.update({
@@ -92,11 +104,13 @@ const StoriesMediaFileRoute = StoriesMediaFileRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/brief': typeof BriefRoute
   '/contact': typeof ContactRoute
   '/press': typeof PressRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/stories': typeof StoriesRoute
+  '/terms': typeof TermsRoute
   '/tv-feed.json': typeof TvFeedDotjsonRoute
   '/photographer-in/$city': typeof PhotographerInCityRoute
   '/services/$slug': typeof ServicesSlugRoute
@@ -107,11 +121,13 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/brief': typeof BriefRoute
   '/contact': typeof ContactRoute
   '/press': typeof PressRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/stories': typeof StoriesRoute
+  '/terms': typeof TermsRoute
   '/tv-feed.json': typeof TvFeedDotjsonRoute
   '/photographer-in/$city': typeof PhotographerInCityRoute
   '/services/$slug': typeof ServicesSlugRoute
@@ -123,11 +139,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/brief': typeof BriefRoute
   '/contact': typeof ContactRoute
   '/press': typeof PressRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/stories': typeof StoriesRoute
+  '/terms': typeof TermsRoute
   '/tv-feed.json': typeof TvFeedDotjsonRoute
   '/photographer-in/$city': typeof PhotographerInCityRoute
   '/services_/$slug': typeof ServicesSlugRoute
@@ -140,11 +158,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/brief'
     | '/contact'
     | '/press'
     | '/services'
     | '/sitemap.xml'
     | '/stories'
+    | '/terms'
     | '/tv-feed.json'
     | '/photographer-in/$city'
     | '/services/$slug'
@@ -155,11 +175,13 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/brief'
     | '/contact'
     | '/press'
     | '/services'
     | '/sitemap.xml'
     | '/stories'
+    | '/terms'
     | '/tv-feed.json'
     | '/photographer-in/$city'
     | '/services/$slug'
@@ -170,11 +192,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/about'
+    | '/brief'
     | '/contact'
     | '/press'
     | '/services'
     | '/sitemap.xml'
     | '/stories'
+    | '/terms'
     | '/tv-feed.json'
     | '/photographer-in/$city'
     | '/services_/$slug'
@@ -186,11 +210,13 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  BriefRoute: typeof BriefRoute
   ContactRoute: typeof ContactRoute
   PressRoute: typeof PressRoute
   ServicesRoute: typeof ServicesRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StoriesRoute: typeof StoriesRoute
+  TermsRoute: typeof TermsRoute
   TvFeedDotjsonRoute: typeof TvFeedDotjsonRoute
   PhotographerInCityRoute: typeof PhotographerInCityRoute
   ServicesSlugRoute: typeof ServicesSlugRoute
@@ -206,6 +232,13 @@ declare module '@tanstack/react-router' {
       path: '/tv-feed.json'
       fullPath: '/tv-feed.json'
       preLoaderRoute: typeof TvFeedDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stories': {
@@ -241,6 +274,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/brief': {
+      id: '/brief'
+      path: '/brief'
+      fullPath: '/brief'
+      preLoaderRoute: typeof BriefRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/about': {
@@ -298,11 +338,13 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  BriefRoute: BriefRoute,
   ContactRoute: ContactRoute,
   PressRoute: PressRoute,
   ServicesRoute: ServicesRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StoriesRoute: StoriesRoute,
+  TermsRoute: TermsRoute,
   TvFeedDotjsonRoute: TvFeedDotjsonRoute,
   PhotographerInCityRoute: PhotographerInCityRoute,
   ServicesSlugRoute: ServicesSlugRoute,

@@ -32,6 +32,8 @@ function entries(stories: PublicStory[]): Entry[] {
     { path: "/services", changefreq: "monthly", priority: "0.8" },
     { path: "/contact", changefreq: "yearly", priority: "0.9" },
     { path: "/press", changefreq: "monthly", priority: "0.6" },
+    { path: "/terms", changefreq: "yearly", priority: "0.4" },
+    { path: "/brief", changefreq: "yearly", priority: "0.4" },
     {
       path: "/stories",
       changefreq: "daily",
