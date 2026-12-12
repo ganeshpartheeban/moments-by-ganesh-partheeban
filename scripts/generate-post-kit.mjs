@@ -54,9 +54,9 @@ const gbp = [
   { w: 2, date: "2026-11-10", photo: 24, path: "/work/bhavana-jayanth", cta: "Learn more", name: "bhavana-jayanth-bengaluru",
     body: "A haldi morning in Bengaluru for Bhavana and Jayanth: close family, long rituals and a lot of laughter. I photograph weddings and the functions around them, from Chennai and across India." },
   { w: 3, date: "2026-11-17", photo: 32, path: "/work/concerts-chennai", cta: "Learn more", name: "concerts-chennai",
-    body: "Concerts, launches and stage shows in Chennai are the other half of my work. I photograph the performance, the crowd and the people behind the scenes. Event coverage starts from ₹10,000." },
+    body: "Concerts, launches and stage shows in Chennai are the other half of my work. I photograph the performance, the crowd and the people behind the scenes. Event coverage starts from ₹15,000." },
   { w: 4, date: "2026-11-24", photo: 19, path: "/contact#booking-enquiry", cta: "Book", name: "offer-weekday-dates", offer: true,
-    body: "Weekday dates in December are open for candid event photography in Chennai, Bengaluru, Kerala and across India. Weddings, receptions, family functions and concerts, priced by the event from ₹10,000." },
+    body: "Weekday dates in December are open for candid event photography in Chennai, Bengaluru, Kerala and across India. Weddings, receptions, family functions and concerts, priced by the event from ₹15,000." },
   { w: 5, date: "2026-11-30", photo: 8, path: "/work/theyyam-kannur", cta: "Learn more", name: "theyyam-kannur",
     body: "Theyyam in Kannur, Kerala: fire, drumbeat and a ritual that is centuries old. I photograph family and cultural events in Chennai, across Kerala and across India. Tell me about your occasion." },
 ];
@@ -68,7 +68,7 @@ for (const g of gbp) {
   await mkdir(dir, { recursive: true });
   await crop(g.photo, 1200, 900, path.join(dir, "photo.jpg"), GBP_FOCUS[g.photo]);
   let txt = `${g.body}\n\nCTA button: ${g.cta}\nLink: ${g.url}\nPost date: ${g.date}\nPost type: ${g.offer ? "Offer" : "What's new"}\n`;
-  if (g.offer) txt += `\nOffer fields\nTitle: Weekday dates open in December\nStart: 2026-11-24\nEnd: 2026-12-31\nTerms: Event-based pricing from ₹10,000. Travel and stay quoted separately. Subject to date availability.\nCoupon code: (leave blank unless you decide to offer a real discount)\n`;
+  if (g.offer) txt += `\nOffer fields\nTitle: Weekday dates open in December\nStart: 2026-11-24\nEnd: 2026-12-31\nTerms: Event-based pricing from ₹15,000. Travel and stay quoted separately. Subject to date availability.\nCoupon code: (leave blank unless you decide to offer a real discount)\n`;
   await writeFile(path.join(dir, "caption.txt"), txt);
   g.dir = path.relative(OUT, dir);
 }
@@ -162,7 +162,7 @@ for (let n = 1; n <= 48; n++) {
   const when = m?.date || st?.date;
   let d = `${SUBJECT[n]}.`;
   d += ` ${title0}${m?.featuring ? ", featuring " + m.featuring : ""}${bits ? (m?.venue ? " at " : " in ") + bits : ""}${when ? ", " + when : ""}.`;
-  d += ` ${board === BOARD.wedding ? "Candid wedding photography" : board === BOARD.events ? "Concert and event photography" : "Candid photography"} by Ganesh Partheeban, a Chennai-based photographer available across India. Event-based pricing from ₹10,000.`;
+  d += ` ${board === BOARD.wedding ? "Candid wedding photography" : board === BOARD.events ? "Concert and event photography" : "Candid photography"} by Ganesh Partheeban, a Chennai-based photographer available across India. Event-based pricing from ₹15,000.`;
   const kw = [tail, "Ganesh Partheeban", "Chennai photographer", city && `${city} photographer`, board === BOARD.wedding && "south indian wedding", /Kerala/.test(regionPlace) && "kerala wedding photography",
     board === BOARD.wedding && /Bengaluru/.test(regionPlace) && "bangalore wedding photographer", m?.detail === "Haldi" && "haldi ceremony", st?.slug === "theyyam-kannur" && "theyyam", board === BOARD.events && "concert photography", "candid moments"].filter(Boolean);
   const link = st ? utm(`/work/${st.slug}`, "utm_source=pinterest&utm_medium=pin") : utm("/", "utm_source=pinterest&utm_medium=pin");

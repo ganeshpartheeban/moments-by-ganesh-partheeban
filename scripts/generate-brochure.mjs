@@ -203,7 +203,7 @@ ${story("Wedding &middot; Bengaluru &middot; April 2024", "Bhavana weds <em>Jaya
     <div class="step"><span class="n">3</span><h3>Event-based pricing</h3><p>Priced by the event, never by the hour. Travel and stay are quoted separately.</p></div>
     <div class="step"><span class="n">4</span><h3>Digital delivery</h3><p>Galleries land quickly, with social-ready exports for Instagram and WhatsApp. All deliverables are digital; no printed albums.</p></div>
   </div>
-  <div class="price"><span class="lab">Event coverage from</span><b>&#8377;10,000</b><span>per event &middot; available across India</span></div>
+  <div class="price"><span class="lab">Event coverage from</span><b>&#8377;15,000</b><span>per event &middot; available across India</span></div>
   <div class="press">
     <p class="lab acc">As featured in</p>
     <p class="names">${press.map((n, i) => `<span style="white-space:nowrap">${n}${i < press.length - 1 ? ' <i>/</i>' : ''}</span>`).join(' ')}</p>

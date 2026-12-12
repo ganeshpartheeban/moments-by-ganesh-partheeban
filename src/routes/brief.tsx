@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Camera } from "@/components/icons";
 import { getAttribution, track } from "@/lib/analytics";
+import { markEngaged } from "@/lib/engagement";
 import { FORM_ENDPOINT, FORM_TOKEN } from "@/lib/form-config";
 import { translate, useI18n, type Locale } from "@/lib/i18n";
 
@@ -141,6 +142,7 @@ function BriefPage() {
     try {
       await fetch(FORM_ENDPOINT, { method: "POST", body: data, mode: "no-cors" });
       track("form_submit", { form: "brief", event_type: event[0], addons: addons.join("|") });
+      markEngaged();
       setStatus("sent");
     } catch {
       setStatus("error");

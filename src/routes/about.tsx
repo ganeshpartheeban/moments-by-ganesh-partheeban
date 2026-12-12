@@ -5,6 +5,7 @@ import { Aperture, Camera, Lens, Sparkle, ArrowUpRight } from "@/components/icon
 import { absoluteUrl, buildBreadcrumbLD, buildReviewsLD, ldScriptBody, GOOGLE_REVIEW_URL } from "@/lib/seo";
 import { FORM_ENDPOINT, FORM_TOKEN } from "@/lib/form-config";
 import { getAttribution, track } from "@/lib/analytics";
+import { markEngaged } from "@/lib/engagement";
 import { useI18n, translate, type Locale } from "@/lib/i18n";
 
 type Testimonial = { q: string; name: string; venue: string };
@@ -414,6 +415,7 @@ function TestimonialForm() {
         mode: "no-cors",
       });
       setStatus("sent");
+      markEngaged();
       track("form_submit", { form: "testimonial" });
       form.reset();
     } catch {

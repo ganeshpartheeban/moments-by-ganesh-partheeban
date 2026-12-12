@@ -46,7 +46,7 @@ const cityFaqs = (name: string, travel: string, extra: Faq[] = []): Faq[] => [
   },
   {
     q: `What does it cost to book a photographer in ${name}?`,
-    a: `Pricing is event-based, from ₹10,000 per event, and depends on the event type, length and number of functions. ${travel}`,
+    a: `Pricing is event-based, from ₹15,000 per event, and depends on the event type, length and number of functions. ${travel}`,
   },
   ...extra,
   {
@@ -66,7 +66,7 @@ const cityFaqsTa = (name: string, travel: string, extra: Faq[] = []): Faq[] => [
   },
   {
     q: `${name}-இல் புகைப்படக்காரரை முன்பதிவு செய்ய எவ்வளவு ஆகும்?`,
-    a: `கட்டணம் நிகழ்வின் அடிப்படையில், ஒரு நிகழ்வுக்கு ₹10,000-இலிருந்து; நிகழ்வின் வகை, நேர அளவு, விழாக்களின் எண்ணிக்கையைப் பொறுத்தது. ${travel}`,
+    a: `கட்டணம் நிகழ்வின் அடிப்படையில், ஒரு நிகழ்வுக்கு ₹15,000-இலிருந்து; நிகழ்வின் வகை, நேர அளவு, விழாக்களின் எண்ணிக்கையைப் பொறுத்தது. ${travel}`,
   },
   ...extra,
   {

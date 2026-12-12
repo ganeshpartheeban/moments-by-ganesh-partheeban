@@ -145,7 +145,7 @@ function ServicesPage() {
           <div className="mx-auto max-w-2xl py-8 text-center">
             <p className="font-display text-2xl text-foreground sm:text-3xl">
               {t("services.pricing.from")}{" "}
-              <span className="text-accent">₹10,000</span>{" "}
+              <span className="text-accent">₹15,000</span>{" "}
               {t("services.pricing.unit")}
             </p>
             <p className="mt-4 font-mono-label text-xs leading-relaxed text-muted-foreground">

@@ -4,7 +4,7 @@
  */
 
 /** Global pricing baseline shown wherever a service has no own `fromPrice`. */
-export const BASE_PRICE = { amount: 10000, currency: "INR", label: "from ₹10,000 per event" } as const;
+export const BASE_PRICE = { amount: 15000, currency: "INR", label: "from ₹15,000 per event" } as const;
 
 export type Faq = { q: string; a: string };
 
@@ -45,7 +45,7 @@ export type ServiceLine = {
 const commonFaqs = (extra: Faq[] = []): Faq[] => [
   {
     q: "How is pricing decided?",
-    a: "Pricing is event-based, never hourly. It starts from ₹10,000 per event and depends on the kind of event, its length and the number of functions. Send the date, venue and a short note through the enquiry form and I will reply with a clear quote.",
+    a: "Pricing is event-based, never hourly. It starts from ₹15,000 per event and depends on the kind of event, its length and the number of functions. Send the date, venue and a short note through the enquiry form and I will reply with a clear quote.",
   },
   {
     q: "Do you travel outside Chennai?",
@@ -65,7 +65,7 @@ const commonFaqs = (extra: Faq[] = []): Faq[] => [
 const commonFaqsTa = (extra: Faq[] = []): Faq[] => [
   {
     q: "கட்டணம் எப்படி நிர்ணயிக்கப்படுகிறது?",
-    a: "கட்டணம் நிகழ்வின் அடிப்படையில்தான், மணி நேரத்தின் அடிப்படையில் அல்ல. ஒரு நிகழ்வுக்கு ₹10,000-இலிருந்து தொடங்குகிறது; நிகழ்வின் வகை, நேர அளவு, விழாக்களின் எண்ணிக்கை ஆகியவற்றைப் பொறுத்து மாறும். தேதி, இடம், சிறு குறிப்பு ஆகியவற்றை விசாரணைப் படிவத்தில் அனுப்புங்கள்; தெளிவான கட்டண விவரத்துடன் பதிலளிக்கிறேன்.",
+    a: "கட்டணம் நிகழ்வின் அடிப்படையில்தான், மணி நேரத்தின் அடிப்படையில் அல்ல. ஒரு நிகழ்வுக்கு ₹15,000-இலிருந்து தொடங்குகிறது; நிகழ்வின் வகை, நேர அளவு, விழாக்களின் எண்ணிக்கை ஆகியவற்றைப் பொறுத்து மாறும். தேதி, இடம், சிறு குறிப்பு ஆகியவற்றை விசாரணைப் படிவத்தில் அனுப்புங்கள்; தெளிவான கட்டண விவரத்துடன் பதிலளிக்கிறேன்.",
   },
   {
     q: "சென்னைக்கு வெளியே வருவீர்களா?",
@@ -215,7 +215,7 @@ export const SERVICES: ServiceLine[] = [
     faqs: commonFaqs([
       {
         q: "Can you cover only the reception?",
-        a: "Yes. Receptions can be booked on their own or added to wedding-day coverage. Pricing is per event, from ₹10,000.",
+        a: "Yes. Receptions can be booked on their own or added to wedding-day coverage. Pricing is per event, from ₹15,000.",
       },
       {
         q: "How long does delivery take?",
@@ -253,7 +253,7 @@ export const SERVICES: ServiceLine[] = [
       faqs: commonFaqsTa([
         {
           q: "ரிசப்ஷனை மட்டும் படம்பிடிக்க முடியுமா?",
-          a: "முடியும். ரிசப்ஷனைத் தனியாகவும் முன்பதிவு செய்யலாம்; திருமண நாள் கவரேஜுடன் சேர்க்கவும் செய்யலாம். கட்டணம் ஒரு நிகழ்வுக்கு ₹10,000-இலிருந்து.",
+          a: "முடியும். ரிசப்ஷனைத் தனியாகவும் முன்பதிவு செய்யலாம்; திருமண நாள் கவரேஜுடன் சேர்க்கவும் செய்யலாம். கட்டணம் ஒரு நிகழ்வுக்கு ₹15,000-இலிருந்து.",
         },
         {
           q: "படங்கள் கிடைக்க எவ்வளவு நாளாகும்?",
@@ -386,7 +386,7 @@ export const SERVICES: ServiceLine[] = [
       },
       {
         q: "Is there a minimum duration for small home functions?",
-        a: "Coverage is priced per event rather than per hour, starting from ₹10,000. Tell me the function and its expected length and I will give a clear quote.",
+        a: "Coverage is priced per event rather than per hour, starting from ₹15,000. Tell me the function and its expected length and I will give a clear quote.",
       },
     ]),
     ta: {
@@ -429,7 +429,7 @@ export const SERVICES: ServiceLine[] = [
         },
         {
           q: "சிறிய வீட்டு விழாக்களுக்குக் குறைந்தபட்ச நேரம் உண்டா?",
-          a: "கட்டணம் மணி நேரத்தின் அடிப்படையில் அல்ல, நிகழ்வின் அடிப்படையில், ₹10,000-இலிருந்து. விழா என்ன, எவ்வளவு நேரம் நடக்கும் எனச் சொல்லுங்கள்; தெளிவான கட்டண விவரம் தருகிறேன்.",
+          a: "கட்டணம் மணி நேரத்தின் அடிப்படையில் அல்ல, நிகழ்வின் அடிப்படையில், ₹15,000-இலிருந்து. விழா என்ன, எவ்வளவு நேரம் நடக்கும் எனச் சொல்லுங்கள்; தெளிவான கட்டண விவரம் தருகிறேன்.",
         },
       ]),
     },
@@ -553,7 +553,7 @@ export const SERVICES: ServiceLine[] = [
       },
       {
         q: "Can I book photography now?",
-        a: "Yes. All photography services are open for booking, from ₹10,000 per event, subject to date availability.",
+        a: "Yes. All photography services are open for booking, from ₹15,000 per event, subject to date availability.",
       },
     ],
     ta: {
@@ -581,7 +581,7 @@ export const SERVICES: ServiceLine[] = [
         },
         {
           q: "இப்போது புகைப்படச் சேவையை முன்பதிவு செய்யலாமா?",
-          a: "செய்யலாம். அனைத்துப் புகைப்படச் சேவைகளும் முன்பதிவுக்குத் திறந்துள்ளன, ஒரு நிகழ்வுக்கு ₹10,000-இலிருந்து, தேதி கிடைக்கும் தன்மையைப் பொறுத்து.",
+          a: "செய்யலாம். அனைத்துப் புகைப்படச் சேவைகளும் முன்பதிவுக்குத் திறந்துள்ளன, ஒரு நிகழ்வுக்கு ₹15,000-இலிருந்து, தேதி கிடைக்கும் தன்மையைப் பொறுத்து.",
         },
       ],
     },

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { Aperture } from "@/components/icons";
+import { engagementAllowed, recordEngagementShown } from "@/lib/engagement";
 import { normalizePath } from "@/lib/locale-path";
 import { useI18n } from "@/lib/i18n";
 
 const STORAGE_KEY = "rms-engagement-dismissed-at";
 const DELAY_MS = 8000;
-const SUPPRESS_FOR_MS = 24 * 60 * 60 * 1000; // 1 day
-const SUPPRESS_PATHS = ["/contact"];
+const SUPPRESS_FOR_MS = 24 * 60 * 60 * 1000; // at least a day between the two shows
 
 export default function EngagementModal() {
   const [open, setOpen] = useState(false);
@@ -16,7 +16,7 @@ export default function EngagementModal() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (SUPPRESS_PATHS.includes(location.pathname)) return;
+    if (!engagementAllowed(normalizePath(location.pathname))) return;
 
     let dismissed = false;
     try {
@@ -32,6 +32,7 @@ export default function EngagementModal() {
     const trigger = () => {
       if (triggered) return;
       triggered = true;
+      recordEngagementShown();
       setOpen(true);
     };
 

@@ -18,6 +18,7 @@ import {
 import { FORM_ENDPOINT, FORM_TOKEN } from "@/lib/form-config";
 import { useI18n, translate, type Locale } from "@/lib/i18n";
 import { getAttribution, track } from "@/lib/analytics";
+import { markEngaged } from "@/lib/engagement";
 
 export const Route = createFileRoute("/contact")({
   head: ({ match }) => {
@@ -400,6 +401,7 @@ function BookingEnquiry() {
         city: String(data.get("city") || ""),
       });
       setStatus("sent");
+      markEngaged();
       form.reset();
       setEventType("Wedding");
       setBudget("");
